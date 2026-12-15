@@ -45,7 +45,7 @@ namespace Nexora.Editor
             Debug.Log($"[NEXORA Config] Android SDK: {AndroidExternalToolsSettings.sdkRootPath}");
             Debug.Log($"[NEXORA Config] Android NDK: {AndroidExternalToolsSettings.ndkRootPath}");
             Debug.Log($"[NEXORA Config] OpenJDK: {AndroidExternalToolsSettings.jdkRootPath}");
-            Debug.Log($"[NEXORA Config] Gradle: {AndroidExternalToolsSettings.gradlePath}");
+            Debug.Log($"[NEXORA Config] Gradle: {AndroidExternalToolsSettings.Gradle.path}");
         }
 
         private static void ConfigureBuildTarget()
@@ -76,7 +76,7 @@ namespace Nexora.Editor
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
-            PlayerSettings.Android.startInFullscreen = true;
+            PlayerSettings.Android.requestedVisibleInsets = 0;
             PlayerSettings.Android.renderOutsideSafeArea = true;
 
             // IL2CPP + ARM64 + Android 8.0+ (API 26)

@@ -1,4 +1,5 @@
 using System.Linq;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
@@ -6,6 +7,7 @@ using UnityEngine;
 
 namespace Nexora.Editor
 {
+    [NoAutoStaticsCleanup]
     public static class PackageInstaller
     {
         private static readonly string[] PackagesToAdd =

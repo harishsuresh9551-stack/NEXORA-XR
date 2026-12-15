@@ -1,0 +1,444 @@
+using System;
+using System.Collections.Generic;
+using Unity.XR.CoreUtils;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine.Android;
+#endif
+
+namespace Nexora.XR
+{
+    /// <summary>
+    /// Coordinates ARCore/ARFoundation 6DoF session state, camera feed, horizontal/vertical plane detection,
+    /// world-space anchors, tracking recovery guidance, and graceful fallback on unsupported devices.
+    /// </summary>
+    public sealed class NexoraAREnvironment : MonoBehaviour
+    {
+        [Header("XR Components")]
+        [SerializeField] private ARSession arSession;
+        [SerializeField] private XROrigin xrOrigin;
+        [SerializeField] private ARCameraManager cameraManager;
+        [SerializeField] private ARCameraBackground cameraBackground;
+        [SerializeField] private ARPlaneManager planeManager;
+        [SerializeField] private ARAnchorManager anchorManager;
+        [SerializeField] private ARRaycastManager raycastManager;
+
+        [Header("Workspace Root")]
+        [SerializeField] private Transform workspaceRoot;
+        [SerializeField] private float defaultWorkspaceDistance = 1.45f;
+        [SerializeField] private float workspaceEyeOffsetY = -0.04f;
+
+        private readonly List<ARRaycastHit> _raycastHits = new List<ARRaycastHit>(8);
+        private ARAnchor _workspaceAnchor;
+        private bool _hasInitialPlacement;
+        private bool _planesVisible = true;
+        private bool _snapToSurfaces;
+        private bool _cameraPermissionRequested;
+        private bool _cameraPermissionGranted = true;
+        private int _horizontalPlaneCount;
+        private int _verticalPlaneCount;
+        private int _anchorCount;
+        private float _fallbackYaw;
+        private float _fallbackPitch;
+
+        public ARSessionState SessionState => ARSession.state;
+        public NotTrackingReason NotTrackingReason => ARSession.notTrackingReason;
+        public bool IsTracking => ARSession.state == ARSessionState.SessionTracking;
+        public bool IsUnsupportedFallback =>
+            Application.isEditor ||
+            ARSession.state == ARSessionState.Unsupported ||
+            ARSession.state == ARSessionState.None ||
+            !_cameraPermissionGranted;
+        public bool CameraPermissionGranted => _cameraPermissionGranted;
+        public int HorizontalPlaneCount => _horizontalPlaneCount;
+        public int VerticalPlaneCount => _verticalPlaneCount;
+        public int AnchorCount => _anchorCount;
+        public Camera MainCamera => xrOrigin != null && xrOrigin.Camera != null ? xrOrigin.Camera : Camera.main;
+
+        public event Action StateUpdated;
+
+        private void Awake()
+        {
+            ResolveReferences();
+            ConfigureCameraAndSubsystems();
+        }
+
+        private void OnEnable()
+        {
+            ARSession.stateChanged += OnARSessionStateChanged;
+            if (planeManager != null) planeManager.trackablesChanged.AddListener(OnPlanesChanged);
+            if (anchorManager != null) anchorManager.trackablesChanged.AddListener(OnAnchorsChanged);
+        }
+
+        private void Start()
+        {
+            RequestCameraPermissionIfNeeded();
+            if (workspaceRoot != null && !_hasInitialPlacement)
+            {
+                PlaceWorkspaceInFrontOfCamera(tryAnchor: false);
+            }
+            UpdateFallbackCameraBackdrop();
+            StateUpdated?.Invoke();
+        }
+
+        private void OnDisable()
+        {
+            ARSession.stateChanged -= OnARSessionStateChanged;
+            if (planeManager != null) planeManager.trackablesChanged.RemoveListener(OnPlanesChanged);
+            if (anchorManager != null) anchorManager.trackablesChanged.RemoveListener(OnAnchorsChanged);
+        }
+
+        private void Update()
+        {
+            // Keep tracking status accurate if unsupported / Editor fallback mode is active
+            if (IsUnsupportedFallback)
+            {
+                HandleEditorFallbackOrbit();
+            }
+        }
+
+        public void SetReferences(
+            ARSession session,
+            XROrigin origin,
+            ARCameraManager camMgr,
+            ARCameraBackground camBg,
+            ARPlaneManager planes,
+            ARAnchorManager anchors,
+            ARRaycastManager raycasts,
+            Transform root)
+        {
+            arSession = session;
+            xrOrigin = origin;
+            cameraManager = camMgr;
+            cameraBackground = camBg;
+            planeManager = planes;
+            anchorManager = anchors;
+            raycastManager = raycasts;
+            workspaceRoot = root;
+        }
+
+        public void RequestCameraPermissionIfNeeded()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            _cameraPermissionGranted = Permission.HasUserAuthorizedPermission(Permission.Camera);
+            if (!_cameraPermissionGranted && !_cameraPermissionRequested)
+            {
+                _cameraPermissionRequested = true;
+                var callbacks = new PermissionCallbacks();
+                callbacks.PermissionGranted += _ =>
+                {
+                    _cameraPermissionGranted = true;
+                    ConfigureCameraAndSubsystems();
+                    UpdateFallbackCameraBackdrop();
+                    StateUpdated?.Invoke();
+                };
+                callbacks.PermissionDenied += _ =>
+                {
+                    _cameraPermissionGranted = false;
+                    UpdateFallbackCameraBackdrop();
+                    StateUpdated?.Invoke();
+                };
+                Permission.RequestUserPermission(Permission.Camera, callbacks);
+            }
+#else
+            _cameraPermissionGranted = true;
+#endif
+        }
+
+        public void SetPlaneVisualization(bool visible)
+        {
+            _planesVisible = visible;
+            if (planeManager == null) return;
+
+            planeManager.enabled = visible || _snapToSurfaces;
+            foreach (var plane in planeManager.trackables)
+            {
+                var visualizer = plane.GetComponent<ARPlaneVisualizerLite>();
+                if (visualizer != null)
+                {
+                    visualizer.SetVisualizerVisible(visible);
+                }
+            }
+            StateUpdated?.Invoke();
+        }
+
+        public void SetSnapToSurfaces(bool snap)
+        {
+            _snapToSurfaces = snap;
+            if (planeManager != null && snap)
+            {
+                planeManager.enabled = true;
+            }
+        }
+
+        public void RecenterWorkspace()
+        {
+            PlaceWorkspaceInFrontOfCamera(tryAnchor: IsTracking);
+        }
+
+        public void RecoverTrackingSession()
+        {
+            if (arSession != null)
+            {
+                arSession.Reset();
+            }
+            RecenterWorkspace();
+            StateUpdated?.Invoke();
+        }
+
+        public async void DropAnchorAtScreenCenter()
+        {
+            Camera cam = MainCamera;
+            if (cam == null || workspaceRoot == null) return;
+
+            Pose targetPose = ComputeFrontPose(cam, defaultWorkspaceDistance);
+
+            if (_snapToSurfaces && raycastManager != null && raycastManager.enabled)
+            {
+                Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+                if (raycastManager.Raycast(center, _raycastHits, TrackableType.PlaneWithinPolygon))
+                {
+                    Pose hitPose = _raycastHits[0].pose;
+                    Vector3 flatForward = cam.transform.forward;
+                    flatForward.y = 0f;
+                    if (flatForward.sqrMagnitude < 0.001f) flatForward = Vector3.forward;
+                    targetPose = new Pose(
+                        hitPose.position + Vector3.up * 0.38f,
+                        Quaternion.LookRotation(flatForward.normalized, Vector3.up));
+                }
+            }
+
+            await AnchorWorkspaceAtPoseAsync(targetPose);
+        }
+
+        public string GetStatusSummary()
+        {
+            if (!_cameraPermissionGranted)
+            {
+                return "Camera permission required for passthrough AR — tap Settings or grant Android Camera access.";
+            }
+
+            if (Application.isEditor)
+            {
+                return "Editor Spatial Preview Mode — Live rear-camera passthrough and 6DoF ARCore activate on Android.";
+            }
+
+            return ARSession.state switch
+            {
+                ARSessionState.Unsupported => "ARCore unavailable on this device — running in stable 3D Spatial Fallback Mode.",
+                ARSessionState.SessionInitializing => "Move phone slowly to scan room features for 6DoF anchor lock...",
+                ARSessionState.SessionTracking => ARSession.notTrackingReason == NotTrackingReason.None
+                    ? "6DoF ARCore Tracking Locked — Workspace World-Anchored"
+                    : $"Tracking Limited ({ARSession.notTrackingReason}) — Move to well-lit textured area",
+                _ => "Initializing NEXORA XR Mixed Reality..."
+            };
+        }
+
+        private void ResolveReferences()
+        {
+            if (arSession == null) arSession = FindAnyObjectByType<ARSession>();
+            if (xrOrigin == null) xrOrigin = FindAnyObjectByType<XROrigin>();
+            if (cameraManager == null) cameraManager = FindAnyObjectByType<ARCameraManager>();
+            if (cameraBackground == null) cameraBackground = FindAnyObjectByType<ARCameraBackground>();
+            if (planeManager == null) planeManager = FindAnyObjectByType<ARPlaneManager>();
+            if (anchorManager == null) anchorManager = FindAnyObjectByType<ARAnchorManager>();
+            if (raycastManager == null) raycastManager = FindAnyObjectByType<ARRaycastManager>();
+        }
+
+        private void ConfigureCameraAndSubsystems()
+        {
+            if (cameraManager != null)
+            {
+                cameraManager.requestedFacingDirection = CameraFacingDirection.World;
+                cameraManager.autoFocusRequested = true;
+                cameraManager.requestedBackgroundRenderingMode = CameraBackgroundRenderingMode.BeforeOpaques;
+            }
+
+            if (planeManager != null)
+            {
+                planeManager.requestedDetectionMode = PlaneDetectionMode.Horizontal | PlaneDetectionMode.Vertical;
+            }
+        }
+
+        private void OnARSessionStateChanged(ARSessionStateChangedEventArgs args)
+        {
+            UpdateFallbackCameraBackdrop();
+
+            if (args.state == ARSessionState.SessionTracking && !_hasInitialPlacement)
+            {
+                PlaceWorkspaceInFrontOfCamera(tryAnchor: true);
+            }
+
+            StateUpdated?.Invoke();
+        }
+
+        private void OnPlanesChanged(ARTrackablesChangedEventArgs<ARPlane> args)
+        {
+            if (_planesVisible)
+            {
+                foreach (var plane in args.added)
+                {
+                    var vis = plane.GetComponent<ARPlaneVisualizerLite>();
+                    if (vis != null) vis.SetVisualizerVisible(true);
+                }
+            }
+
+            RecountPlanes();
+            StateUpdated?.Invoke();
+        }
+
+        private void OnAnchorsChanged(ARTrackablesChangedEventArgs<ARAnchor> _)
+        {
+            _anchorCount = anchorManager != null ? anchorManager.trackables.count : 0;
+            StateUpdated?.Invoke();
+        }
+
+        private void RecountPlanes()
+        {
+            _horizontalPlaneCount = 0;
+            _verticalPlaneCount = 0;
+            if (planeManager == null) return;
+
+            foreach (var plane in planeManager.trackables)
+            {
+                if (plane.subsumedBy != null) continue;
+                if (plane.alignment.IsVertical()) _verticalPlaneCount++;
+                else if (plane.alignment.IsHorizontal()) _horizontalPlaneCount++;
+            }
+        }
+
+        private void PlaceWorkspaceInFrontOfCamera(bool tryAnchor)
+        {
+            Camera cam = MainCamera;
+            if (cam == null || workspaceRoot == null) return;
+
+            Pose frontPose = ComputeFrontPose(cam, defaultWorkspaceDistance);
+            if (tryAnchor && anchorManager != null && anchorManager.enabled && IsTracking)
+            {
+                _ = AnchorWorkspaceAtPoseAsync(frontPose);
+            }
+            else
+            {
+                DetachCurrentAnchor();
+                workspaceRoot.SetPositionAndRotation(frontPose.position, frontPose.rotation);
+            }
+            _hasInitialPlacement = true;
+        }
+
+        private async Awaitable AnchorWorkspaceAtPoseAsync(Pose pose)
+        {
+            if (workspaceRoot == null) return;
+
+            if (anchorManager == null || !anchorManager.enabled || !IsTracking)
+            {
+                DetachCurrentAnchor();
+                workspaceRoot.SetPositionAndRotation(pose.position, pose.rotation);
+                return;
+            }
+
+            try
+            {
+                DetachCurrentAnchor();
+                var result = await anchorManager.TryAddAnchorAsync(pose);
+                if (this == null || workspaceRoot == null) return;
+
+                if (result.status.IsSuccess() && result.value != null)
+                {
+                    _workspaceAnchor = result.value;
+                    workspaceRoot.SetParent(_workspaceAnchor.transform, false);
+                    workspaceRoot.localPosition = Vector3.zero;
+                    workspaceRoot.localRotation = Quaternion.identity;
+                    _hasInitialPlacement = true;
+                }
+                else
+                {
+                    workspaceRoot.SetParent(null, true);
+                    workspaceRoot.SetPositionAndRotation(pose.position, pose.rotation);
+                }
+            }
+            catch (Exception)
+            {
+                if (workspaceRoot != null)
+                {
+                    workspaceRoot.SetParent(null, true);
+                    workspaceRoot.SetPositionAndRotation(pose.position, pose.rotation);
+                }
+            }
+            StateUpdated?.Invoke();
+        }
+
+        private void DetachCurrentAnchor()
+        {
+            if (workspaceRoot != null && _workspaceAnchor != null && workspaceRoot.parent == _workspaceAnchor.transform)
+            {
+                workspaceRoot.SetParent(null, true);
+            }
+
+            if (_workspaceAnchor != null)
+            {
+                if (anchorManager != null && anchorManager.enabled)
+                {
+                    anchorManager.TryRemoveAnchor(_workspaceAnchor);
+                }
+                else
+                {
+                    Destroy(_workspaceAnchor.gameObject);
+                }
+                _workspaceAnchor = null;
+            }
+        }
+
+        private Pose ComputeFrontPose(Camera cam, float distance)
+        {
+            Vector3 flatForward = cam.transform.forward;
+            flatForward.y = 0f;
+            if (flatForward.sqrMagnitude < 0.001f) flatForward = Vector3.forward;
+            flatForward.Normalize();
+
+            Vector3 origin = cam.transform.position + flatForward * distance;
+            origin.y = cam.transform.position.y + workspaceEyeOffsetY;
+            Quaternion rotation = Quaternion.LookRotation(flatForward, Vector3.up);
+            return new Pose(origin, rotation);
+        }
+
+        private void UpdateFallbackCameraBackdrop()
+        {
+            Camera cam = MainCamera;
+            if (cam == null) return;
+
+            bool useLiveBackground = !Application.isEditor && _cameraPermissionGranted &&
+                                     ARSession.state != ARSessionState.Unsupported;
+
+            if (cameraBackground != null)
+            {
+                cameraBackground.enabled = useLiveBackground;
+            }
+
+            // On Editor / Unsupported devices, show a dark spatial studio gradient color while keeping camera feed fullscreen on Android
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = useLiveBackground
+                ? new Color(0f, 0f, 0f, 0f)
+                : new Color(0.03f, 0.045f, 0.09f, 1f);
+        }
+
+        private void HandleEditorFallbackOrbit()
+        {
+            Camera cam = MainCamera;
+            if (cam == null) return;
+
+            // Subtle right-mouse-button look in Editor so developer can inspect 3D spatial depth and parallax
+            var mouse = Mouse.current;
+            if (mouse != null && mouse.rightButton.isPressed)
+            {
+                Vector2 delta = mouse.delta.ReadValue();
+                _fallbackYaw += delta.x * 0.14f;
+                _fallbackPitch = Mathf.Clamp(_fallbackPitch - delta.y * 0.14f, -35f, 35f);
+                cam.transform.localRotation = Quaternion.Euler(_fallbackPitch, _fallbackYaw, 0f);
+            }
+        }
+    }
+}

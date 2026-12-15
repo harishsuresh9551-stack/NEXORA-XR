@@ -1,0 +1,136 @@
+using System.Collections;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using Unity.XR.CoreUtils;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.XR.ARFoundation;
+using Nexora.Apps;
+using Nexora.Spatial;
+using Nexora.UI;
+using Nexora.XR;
+
+namespace Nexora.Tests.PlayMode
+{
+    public sealed class NexoraPlayModeTests
+    {
+        [UnityTest]
+        public IEnumerator WorkspaceScene_InitializesAllSpatialAppsControlsAndFallbackNoticeCleanly()
+        {
+            // When running PlayMode on Windows Editor without XR Simulation loader on Standalone,
+            // ARFoundation managers emit benign warnings for each missing mobile XR subsystem.
+            for (int i = 0; i < 6; i++)
+            {
+                LogAssert.Expect(LogType.Warning, new Regex(@"^No active UnityEngine\.XR\..*"));
+            }
+
+            yield return SceneManager.LoadSceneAsync("Assets/Scenes/NEXORA_XR_Workspace.unity", LoadSceneMode.Single);
+            yield return null;
+            yield return null;
+
+            Assert.AreEqual(1, Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None).Length, "Exactly one EventSystem required.");
+            var eventSystem = Object.FindAnyObjectByType<EventSystem>();
+            Assert.IsNotNull(eventSystem.GetComponent<InputSystemUIInputModule>(), "Must use InputSystemUIInputModule.");
+
+            Assert.IsNotNull(Object.FindAnyObjectByType<ARSession>());
+            Assert.IsNotNull(Object.FindAnyObjectByType<XROrigin>());
+            var env = Object.FindAnyObjectByType<NexoraAREnvironment>();
+            Assert.IsNotNull(env);
+            Assert.IsFalse(string.IsNullOrEmpty(env.GetStatusSummary()));
+
+            var controller = Object.FindAnyObjectByType<NexoraWorkspaceController>();
+            Assert.IsNotNull(controller);
+
+            Canvas.ForceUpdateCanvases();
+
+            var windows = Object.FindObjectsByType<SpatialWindow>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            Assert.GreaterOrEqual(windows.Length, 7, "Expected Media, Launcher, Diagnostics, Notes, Calc, Clock, and Settings windows.");
+
+            foreach (var win in windows)
+            {
+                var rt = win.GetComponent<RectTransform>();
+                Assert.Greater(rt.rect.width, 100f, $"Window {win.WindowId} width invalid.");
+                Assert.Greater(rt.rect.height, 100f, $"Window {win.WindowId} height invalid.");
+            }
+
+            // Exercise functional apps directly
+            var media = Object.FindAnyObjectByType<MediaPlayerApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(media);
+            Assert.IsTrue(media.HasLoadedClips, "Media player must load clips.");
+
+            var notes = Object.FindAnyObjectByType<NotesApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(notes);
+            Assert.GreaterOrEqual(notes.Store.Notes.Count, 1);
+
+            var calc = Object.FindAnyObjectByType<CalculatorApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(calc);
+            calc.PressKey("8");
+            calc.PressKey("×");
+            calc.PressKey("7");
+            calc.PressKey("=");
+
+            var diag = Object.FindAnyObjectByType<DiagnosticsApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(diag);
+
+            // Capture visual preview renders at 1920x1080 into Logs/UIReview (persisted across exit, ignored by .gitignore)
+            var cam = env.MainCamera;
+            Assert.IsNotNull(cam);
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-default.png");
+
+            // Open docked windows and wait for spring ease-out to settle
+            controller.OpenOrToggleWindow("notes");
+            controller.OpenOrToggleWindow("calc");
+            yield return new WaitForSecondsRealtime(0.55f);
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-apps-open.png");
+
+            var notesWin = System.Array.Find(windows, w => w.WindowId == "notes");
+            Assert.IsTrue(notesWin.IsOpen);
+            notesWin.ApplySpatialScaleDelta(1.25f);
+            Assert.Greater(notesWin.UserScale, 1.0f);
+
+            controller.SetHudVisible(false);
+            yield return null;
+            controller.SetHudVisible(true);
+            yield return null;
+
+            controller.ResetSpatialWorkspace();
+            yield return null;
+            Assert.IsFalse(notesWin.IsOpen, "Reset should restore Notes to default docked state.");
+
+            LogAssert.NoUnexpectedReceived();
+            _ = Regex.Escape(""); // keeps System.Text.RegularExpressions referenced cleanly if extended
+        }
+
+        private static void CaptureCameraToTempPng(Camera cam, int width, int height, string relativePath)
+        {
+            string fullPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), relativePath);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(fullPath)!);
+
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+            var prevTarget = cam.targetTexture;
+            var prevActive = RenderTexture.active;
+
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+            tex.Apply();
+
+            byte[] png = ImageConversion.EncodeToPNG(tex);
+            System.IO.File.WriteAllBytes(fullPath, png);
+
+            cam.targetTexture = prevTarget;
+            RenderTexture.active = prevActive;
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(rt);
+
+            Assert.Greater(png.Length, 4096, $"Expected valid rendered screenshot at {fullPath}");
+        }
+    }
+}

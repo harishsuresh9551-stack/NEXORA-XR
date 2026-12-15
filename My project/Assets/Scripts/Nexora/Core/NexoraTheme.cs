@@ -1,0 +1,46 @@
+using UnityEngine;
+
+namespace Nexora.Core
+{
+    public static class NexoraTheme
+    {
+        public const string BrandTitle = "NEXORA XR";
+        public const string BrandCredit = "Designed by HARISH SAI KRISHNAN";
+
+        public const string PrefGlassOpacity = "nexora.glass_opacity";
+        public const string PrefWorkspaceScale = "nexora.workspace_scale";
+        public const string PrefTargetFps = "nexora.target_fps";
+        public const string PrefShowPlanes = "nexora.show_planes";
+        public const string PrefSnapToSurface = "nexora.snap_surface";
+        public const string PrefSoundFx = "nexora.sound_fx";
+        public const string PrefClock24Hour = "nexora.clock_24h";
+
+        public static readonly Color GlassDarkBase = new Color(0.055f, 0.075f, 0.135f, 0.78f);
+        public static readonly Color GlassHeaderFill = new Color(0.085f, 0.115f, 0.205f, 0.86f);
+        public static readonly Color GlassSurfaceCard = new Color(0.095f, 0.13f, 0.23f, 0.72f);
+        public static readonly Color GlassDockBase = new Color(0.045f, 0.065f, 0.12f, 0.84f);
+        public static readonly Color GlassBorderSpec = new Color(0.70f, 0.86f, 1.0f, 0.34f);
+        public static readonly Color SoftShadowColor = new Color(0.0f, 0.02f, 0.07f, 0.48f);
+
+        public static readonly Color AccentCyan = new Color(0.24f, 0.84f, 1.0f, 1f);
+        public static readonly Color AccentPurple = new Color(0.62f, 0.42f, 1.0f, 1f);
+        public static readonly Color AccentEmerald = new Color(0.18f, 0.90f, 0.62f, 1f);
+        public static readonly Color AccentAmber = new Color(1.0f, 0.72f, 0.24f, 1f);
+        public static readonly Color AccentCoral = new Color(1.0f, 0.36f, 0.46f, 1f);
+
+        public static readonly Color ButtonNormal = new Color(0.14f, 0.19f, 0.33f, 0.82f);
+        public static readonly Color ButtonHighlight = new Color(0.22f, 0.34f, 0.56f, 0.94f);
+        public static readonly Color ButtonPressed = new Color(0.20f, 0.64f, 0.86f, 0.96f);
+
+        public static readonly Color TextPrimary = new Color(0.95f, 0.97f, 1.0f, 1f);
+        public static readonly Color TextSecondary = new Color(0.72f, 0.80f, 0.94f, 0.92f);
+        public static readonly Color TextMuted = new Color(0.55f, 0.64f, 0.80f, 0.85f);
+
+        public static float DefaultGlassOpacity => PlayerPrefs.GetFloat(PrefGlassOpacity, 0.82f);
+        public static float DefaultWorkspaceScale => PlayerPrefs.GetFloat(PrefWorkspaceScale, 1.0f);
+        public static int DefaultTargetFps => PlayerPrefs.GetInt(PrefTargetFps, 60);
+        public static bool DefaultShowPlanes => PlayerPrefs.GetInt(PrefShowPlanes, 1) == 1;
+        public static bool DefaultSnapToSurface => PlayerPrefs.GetInt(PrefSnapToSurface, 0) == 1;
+        public static bool DefaultSoundFx => PlayerPrefs.GetInt(PrefSoundFx, 1) == 1;
+    }
+}
