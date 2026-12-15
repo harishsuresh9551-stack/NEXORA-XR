@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.Video;
 using TMPro;
 using Nexora.Core;
+using Nexora.Spatial;
 using Nexora.UI;
 
 namespace Nexora.Apps
@@ -34,6 +35,13 @@ namespace Nexora.Apps
         private Slider _scrubber;
         private Action _onToggleCinema;
         private bool _isCinema;
+
+        private ProceduralGlassSprites _sprites;
+        private NexoraAudioSynth _audio;
+        private GameObject _playlistDrawer;
+        private Transform _playlistListContent;
+        private TextMeshProUGUI _filesBtnLabel;
+        private bool _drawerOpen;
 
         private int _currentIndex;
         private int _speedIndex = 1;
@@ -69,6 +77,8 @@ namespace Nexora.Apps
             Action onToggleCinema = null)
         {
             _onToggleCinema = onToggleCinema;
+            _sprites = sprites;
+            _audio = audio;
             _renderTexture = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32)
             {
                 name = "NexoraMediaRT",
@@ -102,6 +112,7 @@ namespace Nexora.Apps
             cardBg.type = UnityEngine.UI.Image.Type.Sliced;
             cardBg.color = new Color(0.02f, 0.03f, 0.07f, 0.94f);
             cardBg.raycastTarget = false;
+            screenCard.AddComponent<CurvedPanelEffect>();
 
             var rawGo = WindowChromeFactory.CreateUIObject("VideoRawImage", screenCard.transform);
             WindowChromeFactory.StretchFull(rawGo, new Vector2(6f, 6f), new Vector2(-6f, -6f));
@@ -109,6 +120,7 @@ namespace Nexora.Apps
             _videoSurface.texture = _renderTexture;
             _videoSurface.color = Color.white;
             _videoSurface.raycastTarget = false;
+            rawGo.AddComponent<CurvedPanelEffect>();
 
             // Top overlay track info pill inside screen
             var overlayGo = WindowChromeFactory.CreateUIObject("TrackOverlay", screenCard.transform);
@@ -129,7 +141,7 @@ namespace Nexora.Apps
             ttRect.anchorMin = Vector2.zero;
             ttRect.anchorMax = Vector2.one;
             ttRect.offsetMin = new Vector2(16f, 0f);
-            ttRect.offsetMax = new Vector2(-210f, 0f);
+            ttRect.offsetMax = new Vector2(-280f, 0f);
             _trackTitleText.raycastTarget = false;
 
             _sourceInfoText = WindowChromeFactory.CreateTMP("SourceInfo", overlayGo.transform, "Local Storage", 13, FontStyles.Normal, NexoraTheme.AccentCyan, TextAlignmentOptions.MidlineRight);
@@ -137,8 +149,19 @@ namespace Nexora.Apps
             siRect.anchorMin = Vector2.zero;
             siRect.anchorMax = Vector2.one;
             siRect.offsetMin = new Vector2(220f, 0f);
-            siRect.offsetMax = new Vector2(-16f, 0f);
+            siRect.offsetMax = new Vector2(-116f, 0f);
             _sourceInfoText.raycastTarget = false;
+
+            var filesBtn = WindowChromeFactory.CreateGlassButton(overlayGo.transform, sprites, audio, "FilesDrawerBtn", "Files", new Color(0.14f, 0.34f, 0.56f, 0.90f), 13, ToggleFilesDrawer);
+            var filesRect = filesBtn.GetComponent<RectTransform>();
+            filesRect.anchorMin = new Vector2(1f, 0.5f);
+            filesRect.anchorMax = new Vector2(1f, 0.5f);
+            filesRect.pivot = new Vector2(1f, 0.5f);
+            filesRect.anchoredPosition = new Vector2(-8f, 0f);
+            filesRect.sizeDelta = new Vector2(96f, 28f);
+            _filesBtnLabel = filesBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            BuildPlaylistDrawer(screenCard.transform, sprites, audio);
 
             // Bottom Control Bar
             var controlsBar = WindowChromeFactory.CreateUIObject("ControlsBar", contentRoot);
@@ -296,6 +319,7 @@ namespace Nexora.Apps
 
             _currentIndex = 0;
             LoadCurrentTrack(autoPlay: true);
+            PopulatePlaylistDrawer();
         }
 
         private void TryScanFolder(string folder, string tag)
@@ -366,6 +390,97 @@ namespace Nexora.Apps
             if (_playlist.Count == 0) return;
             _currentIndex = (_currentIndex + delta + _playlist.Count) % _playlist.Count;
             LoadCurrentTrack(autoPlay: true);
+            PopulatePlaylistDrawer();
+        }
+
+        public void ToggleFilesDrawer()
+        {
+            _drawerOpen = !_drawerOpen;
+            if (_playlistDrawer != null) _playlistDrawer.SetActive(_drawerOpen);
+            if (_filesBtnLabel != null) _filesBtnLabel.text = _drawerOpen ? "Hide Files" : "Files";
+            if (_drawerOpen) PopulatePlaylistDrawer();
+        }
+
+        public void SelectTrack(int index)
+        {
+            if (index < 0 || index >= _playlist.Count) return;
+            _currentIndex = index;
+            LoadCurrentTrack(autoPlay: true);
+            PopulatePlaylistDrawer();
+        }
+
+        private void BuildPlaylistDrawer(Transform screenCard, ProceduralGlassSprites sprites, NexoraAudioSynth audio)
+        {
+            _playlistDrawer = WindowChromeFactory.CreateUIObject("MediaFileDrawer", screenCard);
+            var drRect = _playlistDrawer.GetComponent<RectTransform>();
+            drRect.anchorMin = new Vector2(0.55f, 0f);
+            drRect.anchorMax = new Vector2(1f, 1f);
+            drRect.offsetMin = new Vector2(0f, 12f);
+            drRect.offsetMax = new Vector2(-14f, -56f);
+
+            var bg = _playlistDrawer.AddComponent<UnityEngine.UI.Image>();
+            bg.sprite = sprites.GlassPanel;
+            bg.type = UnityEngine.UI.Image.Type.Sliced;
+            bg.color = new Color(0.05f, 0.08f, 0.16f, 0.94f);
+
+            var hdr = WindowChromeFactory.CreateTMP("DrawerTitle", _playlistDrawer.transform, "MEDIA LIBRARY & LOCAL FILES", 13, FontStyles.Bold, NexoraTheme.AccentCyan, TextAlignmentOptions.MidlineLeft);
+            var hr = hdr.rectTransform;
+            hr.anchorMin = new Vector2(0f, 1f);
+            hr.anchorMax = new Vector2(1f, 1f);
+            hr.pivot = new Vector2(0.5f, 1f);
+            hr.offsetMin = new Vector2(12f, -34f);
+            hr.offsetMax = new Vector2(-92f, -6f);
+            hdr.raycastTarget = false;
+
+            var refreshBtn = WindowChromeFactory.CreateGlassButton(_playlistDrawer.transform, sprites, audio, "RefreshMediaBtn", "Scan", NexoraTheme.ButtonNormal, 12, RequestMediaScanAndRebuild);
+            var refRect = refreshBtn.GetComponent<RectTransform>();
+            refRect.anchorMin = new Vector2(1f, 1f);
+            refRect.anchorMax = new Vector2(1f, 1f);
+            refRect.pivot = new Vector2(1f, 1f);
+            refRect.anchoredPosition = new Vector2(-8f, -6f);
+            refRect.sizeDelta = new Vector2(74f, 26f);
+
+            var (_, content) = WindowChromeFactory.CreateGlassScrollView(_playlistDrawer.transform, sprites, "MediaPlaylistScroll");
+            var srRect = content.parent.parent.GetComponent<RectTransform>();
+            srRect.anchorMin = Vector2.zero;
+            srRect.anchorMax = Vector2.one;
+            srRect.offsetMin = new Vector2(8f, 8f);
+            srRect.offsetMax = new Vector2(-8f, -40f);
+            _playlistListContent = content;
+
+            var vlg = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 6f;
+            vlg.padding = new RectOffset(4, 4, 4, 4);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            var csf = content.gameObject.AddComponent<ContentSizeFitter>();
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            _playlistDrawer.SetActive(false);
+        }
+
+        private void PopulatePlaylistDrawer()
+        {
+            if (_playlistListContent == null || _sprites == null) return;
+            for (int i = _playlistListContent.childCount - 1; i >= 0; i--)
+            {
+                Destroy(_playlistListContent.GetChild(i).gameObject);
+            }
+
+            for (int i = 0; i < _playlist.Count; i++)
+            {
+                int idx = i;
+                var item = _playlist[i];
+                bool active = i == _currentIndex;
+                string tag = item.clip != null ? "CLIP" : (string.IsNullOrEmpty(item.pathOrUrl) ? "LIVE" : "FILE");
+                Color bg = active ? new Color(0.16f, 0.50f, 0.72f, 0.90f) : NexoraTheme.ButtonNormal;
+                var btn = WindowChromeFactory.CreateGlassButton(_playlistListContent, _sprites, _audio, $"Track_{i}", $"[{tag}] {item.title}", bg, 13, () => SelectTrack(idx));
+                var le = btn.gameObject.AddComponent<LayoutElement>();
+                le.preferredHeight = 36f;
+            }
         }
 
         public void CycleSpeed()

@@ -16,6 +16,7 @@ namespace Nexora.Apps
     {
         private TextMeshProUGUI _opacityVal;
         private TextMeshProUGUI _scaleVal;
+        private TextMeshProUGUI _distanceVal;
         private TextMeshProUGUI _fpsBtnLabel;
         private TextMeshProUGUI _planesBtnLabel;
         private TextMeshProUGUI _snapBtnLabel;
@@ -34,10 +35,12 @@ namespace Nexora.Apps
             Action<float> onOpacityChanged,
             Action<float> onScaleChanged,
             Action onRecenter,
-            Action onResetSpace)
+            Action onResetSpace,
+            Action<float> onDistanceChanged = null)
         {
             float initOpacity = NexoraTheme.DefaultGlassOpacity;
             float initScale = NexoraTheme.DefaultWorkspaceScale;
+            float initDist = NexoraTheme.DefaultWorkspaceDistance;
             _targetFps = NexoraTheme.DefaultTargetFps;
             _showPlanes = NexoraTheme.DefaultShowPlanes;
             _snapToSurface = NexoraTheme.DefaultSnapToSurface;
@@ -46,7 +49,7 @@ namespace Nexora.Apps
             var stack = WindowChromeFactory.CreateUIObject("SettingsStack", contentRoot);
             WindowChromeFactory.StretchFull(stack, new Vector2(6f, 6f), new Vector2(-6f, -6f));
             var vlg = stack.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 10f;
+            vlg.spacing = 6f;
             vlg.padding = new RectOffset(4, 4, 4, 4);
             vlg.childControlWidth = true;
             vlg.childControlHeight = true;
@@ -61,7 +64,7 @@ namespace Nexora.Apps
                 if (_opacityVal != null) _opacityVal.text = $"{Mathf.RoundToInt(val * 100)}%";
                 onOpacityChanged?.Invoke(val);
             });
-            opCard.AddComponent<LayoutElement>().preferredHeight = 68f;
+            opCard.AddComponent<LayoutElement>().preferredHeight = 54f;
 
             // Workspace Scale Slider
             var scCard = CreateSliderRow(stack.transform, sprites, "Spatial Window Scale", $"{Mathf.RoundToInt(initScale * 100)}%", 0.70f, 1.35f, initScale, out _scaleVal, val =>
@@ -71,11 +74,22 @@ namespace Nexora.Apps
                 if (_scaleVal != null) _scaleVal.text = $"{Mathf.RoundToInt(val * 100)}%";
                 onScaleChanged?.Invoke(val);
             });
-            scCard.AddComponent<LayoutElement>().preferredHeight = 68f;
+            scCard.AddComponent<LayoutElement>().preferredHeight = 54f;
+
+            // Workspace Distance Slider (0.90m - 2.60m)
+            var distCard = CreateSliderRow(stack.transform, sprites, "Workspace Distance", $"{initDist:0.00} m", 0.90f, 2.60f, initDist, out _distanceVal, val =>
+            {
+                PlayerPrefs.SetFloat(NexoraTheme.PrefWorkspaceDistance, val);
+                PlayerPrefs.Save();
+                if (_distanceVal != null) _distanceVal.text = $"{val:0.00} m";
+                arEnv?.SetWorkspaceDistance(val);
+                onDistanceChanged?.Invoke(val);
+            });
+            distCard.AddComponent<LayoutElement>().preferredHeight = 54f;
 
             // Toggles Row 1
             var toggleRow1 = WindowChromeFactory.CreateUIObject("ToggleRow1", stack.transform);
-            toggleRow1.AddComponent<LayoutElement>().preferredHeight = 48f;
+            toggleRow1.AddComponent<LayoutElement>().preferredHeight = 38f;
             var h1 = toggleRow1.AddComponent<HorizontalLayoutGroup>();
             h1.spacing = 8f;
             h1.childControlWidth = true;
@@ -105,7 +119,7 @@ namespace Nexora.Apps
 
             // Toggles Row 2
             var toggleRow2 = WindowChromeFactory.CreateUIObject("ToggleRow2", stack.transform);
-            toggleRow2.AddComponent<LayoutElement>().preferredHeight = 48f;
+            toggleRow2.AddComponent<LayoutElement>().preferredHeight = 38f;
             var h2 = toggleRow2.AddComponent<HorizontalLayoutGroup>();
             h2.spacing = 8f;
             h2.childControlWidth = true;
@@ -135,7 +149,7 @@ namespace Nexora.Apps
 
             // Workspace Actions Row
             var actRow = WindowChromeFactory.CreateUIObject("SpaceRow", stack.transform);
-            actRow.AddComponent<LayoutElement>().preferredHeight = 48f;
+            actRow.AddComponent<LayoutElement>().preferredHeight = 40f;
             var h3 = actRow.AddComponent<HorizontalLayoutGroup>();
             h3.spacing = 8f;
             h3.childControlWidth = true;

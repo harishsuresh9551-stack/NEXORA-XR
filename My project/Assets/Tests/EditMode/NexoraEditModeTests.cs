@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using Unity.XR.CoreUtils;
@@ -12,8 +14,10 @@ using UnityEngine.XR.ARCore;
 using UnityEngine.XR.ARFoundation;
 using Nexora.Apps;
 using Nexora.Core;
+using Nexora.Input;
 using Nexora.Spatial;
 using Nexora.UI;
+using Object = UnityEngine.Object;
 
 namespace Nexora.Tests
 {
@@ -121,6 +125,79 @@ namespace Nexora.Tests
             var eventSystem = Object.FindAnyObjectByType<EventSystem>();
             Assert.IsNotNull(eventSystem);
             Assert.IsNotNull(eventSystem.GetComponent<InputSystemUIInputModule>(), "EventSystem must use InputSystemUIInputModule.");
+            Assert.IsNotNull(Object.FindAnyObjectByType<SpatialHandGestureRouter>(), "SpatialHandGestureRouter required.");
+            Assert.IsNotNull(Object.FindAnyObjectByType<ArCameraCpuFrameProvider>(), "ArCameraCpuFrameProvider required.");
+        }
+
+        [Test]
+        public void GestureFilterPipeline_NormalizedPinchHysteresisAndGlitchFilter()
+        {
+            var pipeline = new GestureFilterPipeline(pinchCloseRatio: 0.28f, pinchReleaseRatio: 0.41f, minHoldSeconds: 0.04f);
+
+            HandFrameData MakeFrame(double t, float tipGapMeters, float confidence = 0.92f) => new HandFrameData
+            {
+                HasHand = true,
+                Chirality = HandChirality.Right,
+                Confidence = confidence,
+                TimestampSeconds = t,
+                WristWorld = new Vector3(0f, 0f, 0f),
+                MiddleKnuckleWorld = new Vector3(0f, 0.10f, 0f),
+                IndexKnuckleWorld = new Vector3(-0.04f, 0.09f, 0f),
+                PinkyKnuckleWorld = new Vector3(0.06f, 0.08f, 0f),
+                IndexTipWorld = new Vector3(-0.04f, 0.16f, 0f),
+                ThumbTipWorld = new Vector3(-0.04f + tipGapMeters, 0.16f, 0f)
+            };
+
+            // Open hand
+            var open = pipeline.Step(MakeFrame(0.00, 0.07f));
+            Assert.IsTrue(open.HasHand);
+            Assert.IsFalse(open.IsPinching);
+
+            // Brief single-frame glitch below close threshold (<40ms) should NOT confirm pinch
+            var glitch = pipeline.Step(MakeFrame(0.02, 0.02f));
+            Assert.IsFalse(glitch.PinchDown);
+            Assert.IsFalse(glitch.IsPinching);
+
+            // Sustained pinch past 40ms dwell confirms PinchDown
+            var held = pipeline.Step(MakeFrame(0.08, 0.02f));
+            Assert.IsTrue(held.PinchDown);
+            Assert.IsTrue(held.IsPinching);
+
+            // Inside hysteresis deadband (ratio ~0.34, between 0.28 and 0.41) remains pinching
+            var deadband = pipeline.Step(MakeFrame(0.11, 0.034f));
+            Assert.IsTrue(deadband.IsPinching);
+            Assert.IsFalse(deadband.PinchUp);
+
+            // Released above 0.41 emits PinchUp cleanly
+            var released = pipeline.Step(MakeFrame(0.14, 0.055f));
+            Assert.IsTrue(released.PinchUp);
+            Assert.IsFalse(released.IsPinching);
+        }
+
+        [Test]
+        public void CalendarStore_PersistsEventsPerDayAndClearsCleanly()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "NexoraCalTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new CalendarStore(tempDir);
+                Assert.GreaterOrEqual(store.Events.Count, 1);
+
+                store.AddEvent("2026-12-25", "NEXORA XR Alpha Review");
+                Assert.IsTrue(store.HasEventsOnDay("2026-12-25"));
+
+                var reloaded = new CalendarStore(tempDir);
+                var list = reloaded.GetForDay("2026-12-25");
+                Assert.AreEqual(1, list.Count);
+                Assert.AreEqual("NEXORA XR Alpha Review", list[0].title);
+
+                reloaded.ClearDay("2026-12-25");
+                Assert.IsFalse(reloaded.HasEventsOnDay("2026-12-25"));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
         }
     }
 }

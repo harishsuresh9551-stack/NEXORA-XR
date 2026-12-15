@@ -26,40 +26,68 @@ namespace Nexora.Apps
             Action onRecenter,
             Action onTogglePlanes)
         {
-            var stack = WindowChromeFactory.CreateUIObject("LauncherStack", contentRoot);
-            WindowChromeFactory.StretchFull(stack, new Vector2(4f, 4f), new Vector2(-4f, -4f));
+            var header = WindowChromeFactory.CreateTMP("AppsHeader", contentRoot, "SPATIAL APPLICATIONS", 13, FontStyles.Bold, NexoraTheme.TextMuted, TextAlignmentOptions.MidlineLeft);
+            var hdrRect = header.rectTransform;
+            hdrRect.anchorMin = new Vector2(0f, 1f);
+            hdrRect.anchorMax = new Vector2(1f, 1f);
+            hdrRect.pivot = new Vector2(0.5f, 1f);
+            hdrRect.offsetMin = new Vector2(8f, -26f);
+            hdrRect.offsetMax = new Vector2(-8f, -4f);
+            header.raycastTarget = false;
 
-            var vlg = stack.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 10f;
+            // Scrollable application catalog (accommodates all 9 spatial apps comfortably)
+            var (_, listContent) = WindowChromeFactory.CreateGlassScrollView(contentRoot, sprites, "LauncherAppsScroll");
+            var srRect = listContent.parent.parent.GetComponent<RectTransform>();
+            srRect.anchorMin = new Vector2(0f, 0f);
+            srRect.anchorMax = new Vector2(1f, 1f);
+            srRect.offsetMin = new Vector2(4f, 166f);
+            srRect.offsetMax = new Vector2(-4f, -28f);
+
+            var vlg = listContent.gameObject.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 7f;
             vlg.padding = new RectOffset(4, 4, 4, 4);
             vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
+            vlg.childControlHeight = false;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            var section = WindowChromeFactory.CreateTMP("AppsHeader", stack.transform, "SPATIAL APPLICATIONS", 13, FontStyles.Bold, NexoraTheme.TextMuted, TextAlignmentOptions.MidlineLeft);
-            var secLe = section.gameObject.AddComponent<LayoutElement>();
-            secLe.preferredHeight = 22f;
-            section.raycastTarget = false;
+            var csf = listContent.gameObject.AddComponent<ContentSizeFitter>();
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             foreach (var app in apps)
             {
-                CreateAppRow(stack.transform, sprites, audio, app.id, app.title, app.subtitle, app.accent, app.onSelect);
+                CreateAppRow(listContent, sprites, audio, app.id, app.title, app.subtitle, app.accent, app.onSelect);
             }
 
-            var envHeader = WindowChromeFactory.CreateTMP("EnvHeader", stack.transform, "MIXED REALITY CONTROLS", 13, FontStyles.Bold, NexoraTheme.TextMuted, TextAlignmentOptions.MidlineLeft);
-            var envLe = envHeader.gameObject.AddComponent<LayoutElement>();
-            envLe.preferredHeight = 26f;
+            // Fixed bottom Mixed Reality Action Controls
+            var mrDock = WindowChromeFactory.CreateUIObject("MrControlsDock", contentRoot);
+            var mrRect = mrDock.GetComponent<RectTransform>();
+            mrRect.anchorMin = new Vector2(0f, 0f);
+            mrRect.anchorMax = new Vector2(1f, 0f);
+            mrRect.pivot = new Vector2(0.5f, 0f);
+            mrRect.offsetMin = new Vector2(4f, 4f);
+            mrRect.offsetMax = new Vector2(-4f, 160f);
+
+            var mrVlg = mrDock.AddComponent<VerticalLayoutGroup>();
+            mrVlg.spacing = 6f;
+            mrVlg.padding = new RectOffset(4, 4, 2, 2);
+            mrVlg.childControlWidth = true;
+            mrVlg.childControlHeight = true;
+            mrVlg.childForceExpandWidth = true;
+            mrVlg.childForceExpandHeight = false;
+
+            var envHeader = WindowChromeFactory.CreateTMP("EnvHeader", mrDock.transform, "MIXED REALITY CONTROLS", 12, FontStyles.Bold, NexoraTheme.TextMuted, TextAlignmentOptions.MidlineLeft);
+            envHeader.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
             envHeader.raycastTarget = false;
 
-            var anchorBtn = WindowChromeFactory.CreateGlassButton(stack.transform, sprites, audio, "DropAnchorBtn", "Pin Workspace Anchor", new Color(0.14f, 0.24f, 0.42f, 0.88f), 15, () => onAnchorDrop?.Invoke());
-            anchorBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 46f;
+            var anchorBtn = WindowChromeFactory.CreateGlassButton(mrDock.transform, sprites, audio, "DropAnchorBtn", "Pin Workspace Anchor", new Color(0.14f, 0.24f, 0.42f, 0.88f), 14, () => onAnchorDrop?.Invoke());
+            anchorBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
 
-            var recenterBtn = WindowChromeFactory.CreateGlassButton(stack.transform, sprites, audio, "RecenterBtn", "Recenter Spatial Hub", NexoraTheme.ButtonNormal, 15, () => onRecenter?.Invoke());
-            recenterBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 46f;
+            var recenterBtn = WindowChromeFactory.CreateGlassButton(mrDock.transform, sprites, audio, "RecenterBtn", "Recenter Spatial Hub", NexoraTheme.ButtonNormal, 14, () => onRecenter?.Invoke());
+            recenterBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
 
-            var planesBtn = WindowChromeFactory.CreateGlassButton(stack.transform, sprites, audio, "PlanesToggleBtn", "Toggle AR Plane Mesh", NexoraTheme.ButtonNormal, 15, () => onTogglePlanes?.Invoke());
-            planesBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 46f;
+            var planesBtn = WindowChromeFactory.CreateGlassButton(mrDock.transform, sprites, audio, "PlanesToggleBtn", "Toggle AR Plane Mesh", NexoraTheme.ButtonNormal, 14, () => onTogglePlanes?.Invoke());
+            planesBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
         }
 
         private void CreateAppRow(
@@ -73,7 +101,7 @@ namespace Nexora.Apps
             Action onSelect)
         {
             var go = WindowChromeFactory.CreateUIObject($"Launch_{id}", parent);
-            go.AddComponent<LayoutElement>().preferredHeight = 68f;
+            go.AddComponent<LayoutElement>().preferredHeight = 56f;
 
             var bg = go.AddComponent<UnityEngine.UI.Image>();
             bg.sprite = sprites.GlassPanel;
@@ -101,29 +129,29 @@ namespace Nexora.Apps
             bImg.color = accent;
             bImg.raycastTarget = false;
 
-            var titleTmp = WindowChromeFactory.CreateTMP("Title", go.transform, title, 18, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.BottomLeft);
+            var titleTmp = WindowChromeFactory.CreateTMP("Title", go.transform, title, 16, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.BottomLeft);
             var tRect = titleTmp.rectTransform;
             tRect.anchorMin = new Vector2(0f, 0.5f);
             tRect.anchorMax = new Vector2(1f, 1f);
-            tRect.offsetMin = new Vector2(36f, 0f);
-            tRect.offsetMax = new Vector2(-88f, -6f);
+            tRect.offsetMin = new Vector2(34f, 0f);
+            tRect.offsetMax = new Vector2(-78f, -4f);
             titleTmp.raycastTarget = false;
 
-            var subTmp = WindowChromeFactory.CreateTMP("Subtitle", go.transform, subtitle, 13, FontStyles.Normal, NexoraTheme.TextMuted, TextAlignmentOptions.TopLeft);
+            var subTmp = WindowChromeFactory.CreateTMP("Subtitle", go.transform, subtitle, 12, FontStyles.Normal, NexoraTheme.TextMuted, TextAlignmentOptions.TopLeft);
             var sRect = subTmp.rectTransform;
             sRect.anchorMin = new Vector2(0f, 0f);
             sRect.anchorMax = new Vector2(1f, 0.5f);
-            sRect.offsetMin = new Vector2(36f, 6f);
-            sRect.offsetMax = new Vector2(-88f, 0f);
+            sRect.offsetMin = new Vector2(34f, 4f);
+            sRect.offsetMax = new Vector2(-78f, 0f);
             subTmp.raycastTarget = false;
 
-            var stateTmp = WindowChromeFactory.CreateTMP("State", go.transform, "Closed", 13, FontStyles.Bold, NexoraTheme.TextSecondary, TextAlignmentOptions.MidlineRight);
+            var stateTmp = WindowChromeFactory.CreateTMP("State", go.transform, "Closed", 12, FontStyles.Bold, NexoraTheme.TextSecondary, TextAlignmentOptions.MidlineRight);
             var stRect = stateTmp.rectTransform;
             stRect.anchorMin = new Vector2(1f, 0f);
             stRect.anchorMax = new Vector2(1f, 1f);
             stRect.pivot = new Vector2(1f, 0.5f);
-            stRect.offsetMin = new Vector2(-84f, 0f);
-            stRect.offsetMax = new Vector2(-14f, 0f);
+            stRect.offsetMin = new Vector2(-74f, 0f);
+            stRect.offsetMax = new Vector2(-12f, 0f);
             stateTmp.raycastTarget = false;
 
             _items[id] = (bg, stateTmp);

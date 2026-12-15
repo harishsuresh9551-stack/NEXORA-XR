@@ -326,6 +326,16 @@ namespace Nexora.Spatial
             ShowBadge($"Scale {Mathf.RoundToInt(_userScale * 100f)}%");
         }
 
+        public void AdjustDistance(float deltaMeters)
+        {
+            Vector3 radialDir = new Vector3(_targetLocalPos.x, 0f, _targetLocalPos.z + 1.45f).normalized;
+            if (radialDir.sqrMagnitude < 0.001f) radialDir = Vector3.forward;
+            Vector3 candidate = _targetLocalPos + radialDir * deltaMeters;
+            candidate.z = Mathf.Clamp(candidate.z, -0.75f, 1.35f);
+            _targetLocalPos = candidate;
+            ShowBadge($"Depth {1.45f + candidate.z:0.00}m");
+        }
+
         public void BeginSpatialDrag(Ray pointerRay, SpatialInteractionKind kind)
         {
             _isDragging = true;

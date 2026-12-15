@@ -5,6 +5,7 @@ using UnityEngine.Video;
 using TMPro;
 using Nexora.Apps;
 using Nexora.Core;
+using Nexora.Input;
 using Nexora.Spatial;
 using Nexora.XR;
 
@@ -19,6 +20,8 @@ namespace Nexora.UI
         [Header("Scene References")]
         [SerializeField] private NexoraAREnvironment arEnvironment;
         [SerializeField] private SpatialGestureController gestureController;
+        [SerializeField] private SpatialHandGestureRouter handRouter;
+        [SerializeField] private ArCameraCpuFrameProvider cpuBridge;
         [SerializeField] private Transform spatialHub;
         [SerializeField] private List<VideoClip> bundledMediaClips = new List<VideoClip>();
 
@@ -29,7 +32,11 @@ namespace Nexora.UI
         private CurvedDockController _dock;
         private DiagnosticsApp _diagnostics;
         private MediaPlayerApp _mediaApp;
+        private GalleryApp _galleryApp;
+        private DocumentReaderApp _docsApp;
         private NotesApp _notesApp;
+        private WhiteboardApp _whiteboardApp;
+        private ModelViewerApp _modelViewerApp;
         private CalculatorApp _calculatorApp;
         private ClockApp _clockApp;
         private SettingsApp _settingsApp;
@@ -52,6 +59,8 @@ namespace Nexora.UI
 
             if (arEnvironment == null) arEnvironment = FindAnyObjectByType<NexoraAREnvironment>();
             if (gestureController == null) gestureController = FindAnyObjectByType<SpatialGestureController>();
+            if (handRouter == null) handRouter = FindAnyObjectByType<SpatialHandGestureRouter>() ?? gameObject.AddComponent<SpatialHandGestureRouter>();
+            if (cpuBridge == null) cpuBridge = FindAnyObjectByType<ArCameraCpuFrameProvider>() ?? gameObject.AddComponent<ArCameraCpuFrameProvider>();
             if (spatialHub == null)
             {
                 var hubGo = new GameObject("SpatialWorkspaceHub");
@@ -83,11 +92,18 @@ namespace Nexora.UI
             if (_mediaApp != null) _mediaApp.SetBundledClips(bundledMediaClips);
         }
 
-        public void SetSceneBindings(NexoraAREnvironment env, SpatialGestureController gestures, Transform hub)
+        public void SetSceneBindings(
+            NexoraAREnvironment env,
+            SpatialGestureController gestures,
+            Transform hub,
+            SpatialHandGestureRouter handGestureRouter = null,
+            ArCameraCpuFrameProvider cameraCpuBridge = null)
         {
             arEnvironment = env;
             gestureController = gestures;
             spatialHub = hub;
+            if (handGestureRouter != null) handRouter = handGestureRouter;
+            if (cameraCpuBridge != null) cpuBridge = cameraCpuBridge;
         }
 
         public void ToggleHudVisibility() => SetHudVisible(!_hudVisible);
@@ -200,11 +216,15 @@ namespace Nexora.UI
                 _audio,
                 new[]
                 {
-                    ("media", "Media Screen", "Local & spatial video", NexoraTheme.AccentCyan, (System.Action)(() => FocusOrOpenWindow("media"))),
+                    ("media", "Media Screen", "Curved player & local files", NexoraTheme.AccentCyan, (System.Action)(() => FocusOrOpenWindow("media"))),
+                    ("gallery", "Image Gallery", "Photos, snapshots & viewer", new Color(0.28f, 0.78f, 0.96f, 1f), (System.Action)(() => OpenOrToggleWindow("gallery"))),
+                    ("docs", "PDF & Docs", "Local PDF & manuals reader", new Color(0.56f, 0.74f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("docs"))),
                     ("notes", "Notes", "Spatial text & local save", NexoraTheme.AccentEmerald, (System.Action)(() => OpenOrToggleWindow("notes"))),
+                    ("whiteboard", "Whiteboard", "Spatial sketch & PNG save", new Color(0.38f, 0.88f, 0.72f, 1f), (System.Action)(() => OpenOrToggleWindow("whiteboard"))),
+                    ("models", "3D Models", "Interactive 3D & AR spawn", new Color(0.66f, 0.56f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("models"))),
                     ("calc", "Calculator", "Scientific & tape math", NexoraTheme.AccentAmber, (System.Action)(() => OpenOrToggleWindow("calc"))),
-                    ("clock", "Clock", "World clock, timer & laps", NexoraTheme.AccentPurple, (System.Action)(() => OpenOrToggleWindow("clock"))),
-                    ("settings", "Settings", "AR, glass & performance", NexoraTheme.TextPrimary, (System.Action)(() => OpenOrToggleWindow("settings"))),
+                    ("clock", "Clock & Cal", "Clock, timer & calendar", NexoraTheme.AccentPurple, (System.Action)(() => OpenOrToggleWindow("clock"))),
+                    ("settings", "Settings", "Distance, glass & AR prefs", NexoraTheme.TextPrimary, (System.Action)(() => OpenOrToggleWindow("settings"))),
                 },
                 () => arEnvironment?.DropAnchorAtScreenCenter(),
                 () => arEnvironment?.RecenterWorkspace(),
@@ -221,7 +241,7 @@ namespace Nexora.UI
             var diagPos = new Vector3(0.68f, 0.05f, -0.14f);
             var diagChrome = WindowChromeFactory.CreateWindow(
                 spatialHub, _sprites, _audio, "diagnostics", "Diagnostics",
-                new Vector2(380f, 540f), 0.00095f,
+                new Vector2(380f, 560f), 0.00095f,
                 diagPos, ArcFacing(diagPos),
                 startOpen: true, allowClose: false);
             _diagnostics = diagChrome.Window.gameObject.AddComponent<DiagnosticsApp>();
@@ -232,44 +252,86 @@ namespace Nexora.UI
                 arEnvironment,
                 () => arEnvironment?.RecoverTrackingSession(),
                 ResetSpatialWorkspace,
-                ToggleHudVisibility);
+                ToggleHudVisibility,
+                handRouter,
+                cpuBridge);
             RegisterWindow(diagChrome.Window, cam);
 
             // 4. Secondary Functional App Windows (Docked neatly, open on tap with spring animation)
-            var notesPos = new Vector3(-0.24f, 0.08f, -0.26f);
+            var galleryPos = new Vector3(-0.34f, 0.06f, -0.24f);
+            var galleryChrome = WindowChromeFactory.CreateWindow(
+                spatialHub, _sprites, _audio, "gallery", "NEXORA Gallery",
+                new Vector2(620f, 465f), 0.00095f,
+                galleryPos, ArcFacing(galleryPos),
+                startOpen: false, allowClose: true);
+            _galleryApp = galleryChrome.Window.gameObject.AddComponent<GalleryApp>();
+            _galleryApp.BuildUI(galleryChrome.ContentRoot, _sprites, _audio);
+            RegisterWindow(galleryChrome.Window, cam);
+
+            var docsPos = new Vector3(0.34f, 0.06f, -0.24f);
+            var docsChrome = WindowChromeFactory.CreateWindow(
+                spatialHub, _sprites, _audio, "docs", "PDF & Document Reader",
+                new Vector2(620f, 485f), 0.00095f,
+                docsPos, ArcFacing(docsPos),
+                startOpen: false, allowClose: true);
+            _docsApp = docsChrome.Window.gameObject.AddComponent<DocumentReaderApp>();
+            _docsApp.BuildUI(docsChrome.ContentRoot, _sprites, _audio);
+            RegisterWindow(docsChrome.Window, cam);
+
+            var notesPos = new Vector3(-0.30f, 0.08f, -0.24f);
             var notesChrome = WindowChromeFactory.CreateWindow(
                 spatialHub, _sprites, _audio, "notes", "NEXORA Notes",
-                new Vector2(680f, 440f), 0.00095f,
+                new Vector2(650f, 440f), 0.00095f,
                 notesPos, ArcFacing(notesPos),
                 startOpen: false, allowClose: true);
             _notesApp = notesChrome.Window.gameObject.AddComponent<NotesApp>();
             _notesApp.BuildUI(notesChrome.ContentRoot, _sprites, _audio);
             RegisterWindow(notesChrome.Window, cam);
 
-            var calcPos = new Vector3(0.32f, 0.06f, -0.26f);
+            var boardPos = new Vector3(-0.26f, 0.06f, -0.24f);
+            var boardChrome = WindowChromeFactory.CreateWindow(
+                spatialHub, _sprites, _audio, "whiteboard", "Spatial Whiteboard",
+                new Vector2(700f, 490f), 0.00095f,
+                boardPos, ArcFacing(boardPos),
+                startOpen: false, allowClose: true);
+            _whiteboardApp = boardChrome.Window.gameObject.AddComponent<WhiteboardApp>();
+            _whiteboardApp.BuildUI(boardChrome.ContentRoot, _sprites, _audio, () => _galleryApp?.ScanImages());
+            RegisterWindow(boardChrome.Window, cam);
+
+            var modelsPos = new Vector3(0.36f, 0.05f, -0.24f);
+            var modelsChrome = WindowChromeFactory.CreateWindow(
+                spatialHub, _sprites, _audio, "models", "Interactive 3D Viewer",
+                new Vector2(580f, 465f), 0.00095f,
+                modelsPos, ArcFacing(modelsPos),
+                startOpen: false, allowClose: true);
+            _modelViewerApp = modelsChrome.Window.gameObject.AddComponent<ModelViewerApp>();
+            _modelViewerApp.BuildUI(modelsChrome.ContentRoot, _sprites, _audio, spatialHub);
+            RegisterWindow(modelsChrome.Window, cam);
+
+            var calcPos = new Vector3(0.28f, 0.06f, -0.24f);
             var calcChrome = WindowChromeFactory.CreateWindow(
                 spatialHub, _sprites, _audio, "calc", "Calculator",
-                new Vector2(420f, 560f), 0.00095f,
+                new Vector2(420f, 550f), 0.00095f,
                 calcPos, ArcFacing(calcPos),
                 startOpen: false, allowClose: true);
             _calculatorApp = calcChrome.Window.gameObject.AddComponent<CalculatorApp>();
             _calculatorApp.BuildUI(calcChrome.ContentRoot, _sprites, _audio);
             RegisterWindow(calcChrome.Window, cam);
 
-            var clockPos = new Vector3(-0.18f, 0.04f, -0.24f);
+            var clockPos = new Vector3(-0.31f, 0.04f, -0.23f);
             var clockChrome = WindowChromeFactory.CreateWindow(
-                spatialHub, _sprites, _audio, "clock", "Clock & Timers",
-                new Vector2(540f, 410f), 0.00095f,
+                spatialHub, _sprites, _audio, "clock", "Clock & Calendar",
+                new Vector2(560f, 490f), 0.00095f,
                 clockPos, ArcFacing(clockPos),
                 startOpen: false, allowClose: true);
             _clockApp = clockChrome.Window.gameObject.AddComponent<ClockApp>();
             _clockApp.BuildUI(clockChrome.ContentRoot, _sprites, _audio);
             RegisterWindow(clockChrome.Window, cam);
 
-            var setPos = new Vector3(0.18f, 0.04f, -0.24f);
+            var setPos = new Vector3(0.31f, 0.04f, -0.23f);
             var setChrome = WindowChromeFactory.CreateWindow(
                 spatialHub, _sprites, _audio, "settings", "NEXORA XR Settings",
-                new Vector2(540f, 420f), 0.00095f,
+                new Vector2(560f, 450f), 0.00095f,
                 setPos, ArcFacing(setPos),
                 startOpen: false, allowClose: true);
             _settingsApp = setChrome.Window.gameObject.AddComponent<SettingsApp>();
@@ -281,7 +343,8 @@ namespace Nexora.UI
                 ApplyGlassOpacityToAll,
                 ApplyScaleToAll,
                 () => arEnvironment?.RecenterWorkspace(),
-                ResetSpatialWorkspace);
+                ResetSpatialWorkspace,
+                dist => arEnvironment?.SetWorkspaceDistance(dist));
             RegisterWindow(setChrome.Window, cam);
 
             // 5. Bottom Curved Application Dock
@@ -295,17 +358,21 @@ namespace Nexora.UI
                 new[]
                 {
                     ("media", "Media", NexoraTheme.AccentCyan, (System.Action)(() => OpenOrToggleWindow("media"))),
+                    ("gallery", "Gallery", new Color(0.28f, 0.78f, 0.96f, 1f), (System.Action)(() => OpenOrToggleWindow("gallery"))),
+                    ("docs", "Docs", new Color(0.56f, 0.74f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("docs"))),
                     ("notes", "Notes", NexoraTheme.AccentEmerald, (System.Action)(() => OpenOrToggleWindow("notes"))),
+                    ("whiteboard", "Board", new Color(0.38f, 0.88f, 0.72f, 1f), (System.Action)(() => OpenOrToggleWindow("whiteboard"))),
+                    ("models", "3D", new Color(0.66f, 0.56f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("models"))),
                     ("calc", "Calc", NexoraTheme.AccentAmber, (System.Action)(() => OpenOrToggleWindow("calc"))),
                     ("clock", "Clock", NexoraTheme.AccentPurple, (System.Action)(() => OpenOrToggleWindow("clock"))),
                     ("settings", "Settings", NexoraTheme.TextPrimary, (System.Action)(() => OpenOrToggleWindow("settings"))),
                     ("recenter", "Recenter", NexoraTheme.AccentCyan, (System.Action)(() => arEnvironment?.RecenterWorkspace())),
-                    ("reset", "Reset", NexoraTheme.AccentAmber, (System.Action)ResetSpatialWorkspace),
                     ("hud", "Hide UI", NexoraTheme.TextSecondary, (System.Action)ToggleHudVisibility),
                 });
 
             ApplyGlassOpacityToAll(NexoraTheme.DefaultGlassOpacity);
             ApplyScaleToAll(NexoraTheme.DefaultWorkspaceScale);
+            arEnvironment?.SetWorkspaceDistance(NexoraTheme.DefaultWorkspaceDistance);
             arEnvironment?.SetPlaneVisualization(NexoraTheme.DefaultShowPlanes);
             arEnvironment?.SetSnapToSurfaces(NexoraTheme.DefaultSnapToSurface);
             SyncAllWindowStates();

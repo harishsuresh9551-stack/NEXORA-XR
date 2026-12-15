@@ -26,12 +26,13 @@ namespace Nexora.Tests.PlayMode
             {
                 LogAssert.Expect(LogType.Warning, new Regex(@"^No active UnityEngine\.XR\..*"));
             }
+            LogAssert.Expect(LogType.Warning, new Regex(@"User not signed in.*tutorials progress.*"));
 
             yield return SceneManager.LoadSceneAsync("Assets/Scenes/NEXORA_XR_Workspace.unity", LoadSceneMode.Single);
             yield return null;
             yield return null;
 
-            Assert.AreEqual(1, Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None).Length, "Exactly one EventSystem required.");
+            Assert.AreEqual(1, Object.FindObjectsByType<EventSystem>().Length, "Exactly one EventSystem required.");
             var eventSystem = Object.FindAnyObjectByType<EventSystem>();
             Assert.IsNotNull(eventSystem.GetComponent<InputSystemUIInputModule>(), "Must use InputSystemUIInputModule.");
 
@@ -46,8 +47,8 @@ namespace Nexora.Tests.PlayMode
 
             Canvas.ForceUpdateCanvases();
 
-            var windows = Object.FindObjectsByType<SpatialWindow>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            Assert.GreaterOrEqual(windows.Length, 7, "Expected Media, Launcher, Diagnostics, Notes, Calc, Clock, and Settings windows.");
+            var windows = Object.FindObjectsByType<SpatialWindow>(FindObjectsInactive.Include);
+            Assert.GreaterOrEqual(windows.Length, 11, "Expected Media, Launcher, Diagnostics, Gallery, Docs, Notes, Whiteboard, Models, Calc, Clock, and Settings windows.");
 
             foreach (var win in windows)
             {
@@ -79,16 +80,70 @@ namespace Nexora.Tests.PlayMode
             var diag = Object.FindAnyObjectByType<DiagnosticsApp>(FindObjectsInactive.Include);
             Assert.IsNotNull(diag);
 
-            // Capture visual preview renders at 1920x1080 into Logs/UIReview (persisted across exit, ignored by .gitignore)
+            var gallery = Object.FindAnyObjectByType<GalleryApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(gallery);
+            Assert.GreaterOrEqual(gallery.ImageCount, 4, "Gallery should populate bundled spatial showcase visuals.");
+
+            var docs = Object.FindAnyObjectByType<DocumentReaderApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(docs);
+            Assert.GreaterOrEqual(docs.DocumentCount, 2, "Document reader should include bundled NEXORA documentation.");
+
+            var whiteboard = Object.FindAnyObjectByType<WhiteboardApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(whiteboard);
+            Assert.IsNotNull(whiteboard.BoardTexture);
+
+            var modelViewer = Object.FindAnyObjectByType<ModelViewerApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(modelViewer);
+
+            // Capture default cockpit render (and inspect Media Files drawer briefly)
             var cam = env.MainCamera;
             Assert.IsNotNull(cam);
             CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-default.png");
 
-            // Open docked windows and wait for spring ease-out to settle
+            media.ToggleFilesDrawer();
+            yield return new WaitForSecondsRealtime(0.25f);
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-media-files.png");
+            media.ToggleFilesDrawer();
+
+            // Open Gallery & PDF Docs side-by-side and inspect layout
+            controller.OpenOrToggleWindow("gallery");
+            controller.OpenOrToggleWindow("docs");
+            yield return new WaitForSecondsRealtime(0.55f);
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-gallery-docs.png");
+            controller.OpenOrToggleWindow("gallery");
+            controller.OpenOrToggleWindow("docs");
+
+            // Open Whiteboard + 3D Viewer, draw real stroke + spawn AR prop, and inspect
+            controller.OpenOrToggleWindow("whiteboard");
+            controller.OpenOrToggleWindow("models");
+            whiteboard.PaintSegment(new Vector2(0.18f, 0.30f), new Vector2(0.82f, 0.72f));
+            whiteboard.PaintSegment(new Vector2(0.18f, 0.72f), new Vector2(0.82f, 0.30f));
+            modelViewer.SelectModel(1);
+            modelViewer.SpawnCurrentModelInRoom();
+            yield return new WaitForSecondsRealtime(0.55f);
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-board-3d.png");
+            whiteboard.Undo();
+            controller.OpenOrToggleWindow("whiteboard");
+            controller.OpenOrToggleWindow("models");
+
+            // Open Notes + Calc and verify classic tools cleanly
             controller.OpenOrToggleWindow("notes");
             controller.OpenOrToggleWindow("calc");
             yield return new WaitForSecondsRealtime(0.55f);
             CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-apps-open.png");
+
+            // Exercise Clock & Calendar (with interactive Calendar tab open) + Settings side-by-side
+            var clockApp = Object.FindAnyObjectByType<ClockApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(clockApp);
+            var settingsApp = Object.FindAnyObjectByType<SettingsApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(settingsApp);
+            controller.OpenOrToggleWindow("clock");
+            clockApp.OpenCalendarTab();
+            controller.OpenOrToggleWindow("settings");
+            yield return new WaitForSecondsRealtime(0.55f);
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-clock-settings.png");
+            controller.OpenOrToggleWindow("clock");
+            controller.OpenOrToggleWindow("settings");
 
             // Verify Cinema mode toggle scales Media center and minimizes side panels cleanly
             media.ToggleCinema();

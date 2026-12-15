@@ -18,6 +18,7 @@ using UnityEngine.Video;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
 using UnityEngine.XR.Management;
+using Nexora.Input;
 using Nexora.Spatial;
 using Nexora.UI;
 using Nexora.XR;
@@ -123,8 +124,12 @@ namespace Nexora.Editor
             var gestures = rigGo.AddComponent<SpatialGestureController>();
             gestures.SetTargetCamera(cam);
 
+            var handRouter = rigGo.AddComponent<SpatialHandGestureRouter>();
+            var cpuBridge = rigGo.AddComponent<ArCameraCpuFrameProvider>();
+            cpuBridge.BindCameraManager(camMgr);
+
             var workspaceCtrl = rigGo.AddComponent<NexoraWorkspaceController>();
-            workspaceCtrl.SetSceneBindings(arEnv, gestures, hubGo.transform);
+            workspaceCtrl.SetSceneBindings(arEnv, gestures, hubGo.transform, handRouter, cpuBridge);
 
             var clips = FindShowcaseClips();
             workspaceCtrl.SetBundledClips(clips);

@@ -9,6 +9,7 @@ namespace Nexora.Core
 
         public const string PrefGlassOpacity = "nexora.glass_opacity";
         public const string PrefWorkspaceScale = "nexora.workspace_scale";
+        public const string PrefWorkspaceDistance = "nexora.workspace_distance";
         public const string PrefTargetFps = "nexora.target_fps";
         public const string PrefShowPlanes = "nexora.show_planes";
         public const string PrefSnapToSurface = "nexora.snap_surface";
@@ -38,6 +39,7 @@ namespace Nexora.Core
 
         public static float DefaultGlassOpacity => PlayerPrefs.GetFloat(PrefGlassOpacity, 0.86f);
         public static float DefaultWorkspaceScale => PlayerPrefs.GetFloat(PrefWorkspaceScale, 1.0f);
+        public static float DefaultWorkspaceDistance => PlayerPrefs.GetFloat(PrefWorkspaceDistance, 1.45f);
         public static int DefaultTargetFps => PlayerPrefs.GetInt(PrefTargetFps, 60);
         public static bool DefaultShowPlanes => PlayerPrefs.GetInt(PrefShowPlanes, 1) == 1;
         public static bool DefaultSnapToSurface => PlayerPrefs.GetInt(PrefSnapToSurface, 0) == 1;

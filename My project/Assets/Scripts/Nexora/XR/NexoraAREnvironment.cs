@@ -191,6 +191,12 @@ namespace Nexora.XR
             }
         }
 
+        public void SetWorkspaceDistance(float meters)
+        {
+            defaultWorkspaceDistance = Mathf.Clamp(meters, 0.90f, 2.60f);
+            PlaceWorkspaceInFrontOfCamera(tryAnchor: IsTracking);
+        }
+
         public void RecenterWorkspace()
         {
             PlaceWorkspaceInFrontOfCamera(tryAnchor: IsTracking);

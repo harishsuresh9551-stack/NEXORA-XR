@@ -75,12 +75,16 @@ namespace Nexora.UI
             headerBg.type = UnityEngine.UI.Image.Type.Sliced;
             headerBg.color = NexoraTheme.GlassHeaderFill;
 
+            bool hasDepthButtons = pixelSize.x >= 500f;
+            int btnCount = 4 + (allowClose ? 1 : 0) + (hasDepthButtons ? 2 : 0);
+            float reservedRight = btnCount * 34f + 22f;
+
             var titleTmp = CreateTMP("Title", headerGo.transform, title, 20, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.MidlineLeft);
             var titleRect = titleTmp.rectTransform;
             titleRect.anchorMin = new Vector2(0f, 0f);
             titleRect.anchorMax = new Vector2(1f, 1f);
             titleRect.offsetMin = new Vector2(18f, 0f);
-            titleRect.offsetMax = new Vector2(allowClose ? -190f : -156f, 0f);
+            titleRect.offsetMax = new Vector2(-reservedRight, 0f);
             titleTmp.textWrappingMode = TextWrappingModes.NoWrap;
             titleTmp.overflowMode = TextOverflowModes.Ellipsis;
             titleTmp.enableAutoSizing = true;
@@ -94,8 +98,8 @@ namespace Nexora.UI
             badgeRect.anchorMin = new Vector2(1f, 0.5f);
             badgeRect.anchorMax = new Vector2(1f, 0.5f);
             badgeRect.pivot = new Vector2(1f, 0.5f);
-            badgeRect.anchoredPosition = new Vector2(allowClose ? -185f : -152f, 0f);
-            badgeRect.sizeDelta = new Vector2(88f, 28f);
+            badgeRect.anchoredPosition = new Vector2(-reservedRight + 4f, 0f);
+            badgeRect.sizeDelta = new Vector2(92f, 28f);
             badgeTmp.raycastTarget = false;
             badgeTmp.gameObject.SetActive(false);
 
@@ -109,7 +113,7 @@ namespace Nexora.UI
             headerDrag.TargetWindow = win;
             headerDrag.Kind = SpatialInteractionKind.Move;
 
-            // Chrome window buttons (Rotate, S-, +, -, X) cleanly spaced
+            // Chrome window buttons (Depth, Rotate, S-, +, -, X) cleanly spaced
             float x = -12f;
             if (allowClose)
             {
@@ -126,6 +130,14 @@ namespace Nexora.UI
             var rotDrag = rotBtn.gameObject.AddComponent<SpatialDragHandle>();
             rotDrag.TargetWindow = win;
             rotDrag.Kind = SpatialInteractionKind.Rotate;
+
+            if (hasDepthButtons)
+            {
+                x -= 34f;
+                CreateChromeIconButton(headerGo.transform, sprites, audio, "PushBtn", "D+", NexoraTheme.ButtonHighlight, new Vector2(x, 0f), () => win.AdjustDistance(0.18f));
+                x -= 34f;
+                CreateChromeIconButton(headerGo.transform, sprites, audio, "PullBtn", "D-", NexoraTheme.ButtonHighlight, new Vector2(x, 0f), () => win.AdjustDistance(-0.18f));
+            }
 
             // Main content area
             var contentGo = CreateUIObject("ContentRoot", go.transform);
@@ -341,6 +353,53 @@ namespace Nexora.UI
             tmp.alignment = alignment;
             tmp.textWrappingMode = TextWrappingModes.Normal;
             return tmp;
+        }
+
+        public static (UnityEngine.UI.ScrollRect scroll, RectTransform content) CreateGlassScrollView(
+            Transform parent,
+            ProceduralGlassSprites sprites,
+            string name,
+            bool vertical = true)
+        {
+            var scrollGo = CreateUIObject(name, parent);
+            StretchFull(scrollGo, Vector2.zero, Vector2.zero);
+            var bg = scrollGo.AddComponent<UnityEngine.UI.Image>();
+            bg.sprite = sprites.GlassPanel;
+            bg.type = UnityEngine.UI.Image.Type.Sliced;
+            bg.color = new Color(0.04f, 0.06f, 0.12f, 0.35f);
+
+            var scroll = scrollGo.AddComponent<UnityEngine.UI.ScrollRect>();
+            scroll.vertical = vertical;
+            scroll.horizontal = !vertical;
+            scroll.inertia = true;
+            scroll.movementType = UnityEngine.UI.ScrollRect.MovementType.Elastic;
+            scroll.scrollSensitivity = 28f;
+
+            var viewportGo = CreateUIObject("Viewport", scrollGo.transform);
+            StretchFull(viewportGo, Vector2.zero, Vector2.zero);
+            var vpImg = viewportGo.AddComponent<UnityEngine.UI.Image>();
+            vpImg.color = new Color(0f, 0f, 0f, 0f);
+            viewportGo.AddComponent<UnityEngine.UI.RectMask2D>();
+            scroll.viewport = viewportGo.GetComponent<RectTransform>();
+
+            var contentGo = CreateUIObject("Content", viewportGo.transform);
+            var contentRect = contentGo.GetComponent<RectTransform>();
+            if (vertical)
+            {
+                contentRect.anchorMin = new Vector2(0f, 1f);
+                contentRect.anchorMax = new Vector2(1f, 1f);
+                contentRect.pivot = new Vector2(0.5f, 1f);
+                contentRect.sizeDelta = new Vector2(0f, 0f);
+            }
+            else
+            {
+                contentRect.anchorMin = new Vector2(0f, 0f);
+                contentRect.anchorMax = new Vector2(0f, 1f);
+                contentRect.pivot = new Vector2(0f, 0.5f);
+                contentRect.sizeDelta = new Vector2(0f, 0f);
+            }
+            scroll.content = contentRect;
+            return (scroll, contentRect);
         }
     }
 }

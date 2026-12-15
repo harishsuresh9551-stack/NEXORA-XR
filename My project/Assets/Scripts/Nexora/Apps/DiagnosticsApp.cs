@@ -4,6 +4,7 @@ using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
 using TMPro;
 using Nexora.Core;
+using Nexora.Input;
 using Nexora.UI;
 using Nexora.XR;
 
@@ -16,6 +17,8 @@ namespace Nexora.Apps
     public sealed class DiagnosticsApp : MonoBehaviour
     {
         private NexoraAREnvironment _arEnv;
+        private SpatialHandGestureRouter _handRouter;
+        private ArCameraCpuFrameProvider _cpuBridge;
         private TextMeshProUGUI _fpsValueText;
         private TextMeshProUGUI _frameMsText;
         private TextMeshProUGUI _trackingText;
@@ -40,14 +43,18 @@ namespace Nexora.Apps
             NexoraAREnvironment arEnv,
             Action onRecoverTracking,
             Action onResetWorkspace,
-            Action onHideHud)
+            Action onHideHud,
+            SpatialHandGestureRouter handRouter = null,
+            ArCameraCpuFrameProvider cpuBridge = null)
         {
             _arEnv = arEnv;
+            _handRouter = handRouter != null ? handRouter : FindAnyObjectByType<SpatialHandGestureRouter>();
+            _cpuBridge = cpuBridge != null ? cpuBridge : FindAnyObjectByType<ArCameraCpuFrameProvider>();
 
             var stack = WindowChromeFactory.CreateUIObject("DiagnosticsStack", contentRoot);
             WindowChromeFactory.StretchFull(stack, new Vector2(4f, 4f), new Vector2(-4f, -4f));
             var vlg = stack.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 10f;
+            vlg.spacing = 8f;
             vlg.padding = new RectOffset(4, 4, 4, 4);
             vlg.childControlWidth = true;
             vlg.childControlHeight = true;
@@ -55,7 +62,7 @@ namespace Nexora.Apps
             vlg.childForceExpandHeight = false;
 
             // Live FPS Card
-            var fpsCard = CreateMetricCard(stack.transform, sprites, "Performance", 92f);
+            var fpsCard = CreateMetricCard(stack.transform, sprites, "Performance", 84f);
             _fpsValueText = WindowChromeFactory.CreateTMP("FpsNum", fpsCard.transform, "-- FPS", 34, FontStyles.Bold, NexoraTheme.AccentEmerald, TextAlignmentOptions.MidlineLeft);
             var fpsRect = _fpsValueText.rectTransform;
             fpsRect.anchorMin = Vector2.zero;
@@ -73,25 +80,25 @@ namespace Nexora.Apps
             _frameMsText.raycastTarget = false;
 
             // Tracking & Surface Telemetry Card
-            var trackCard = CreateMetricCard(stack.transform, sprites, "AR Telemetry", 118f);
+            var trackCard = CreateMetricCard(stack.transform, sprites, "AR Telemetry", 104f);
             _trackingText = WindowChromeFactory.CreateTMP("TrackInfo", trackCard.transform, "State: Initializing", 15, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.TopLeft);
-            WindowChromeFactory.StretchFull(_trackingText.gameObject, new Vector2(14f, 44f), new Vector2(-14f, -26f));
+            WindowChromeFactory.StretchFull(_trackingText.gameObject, new Vector2(14f, 36f), new Vector2(-14f, -24f));
             _trackingText.raycastTarget = false;
 
             _planesText = WindowChromeFactory.CreateTMP("PlanesInfo", trackCard.transform, "Planes: 0 H · 0 V | Anchors: 0", 14, FontStyles.Normal, NexoraTheme.AccentCyan, TextAlignmentOptions.BottomLeft);
-            WindowChromeFactory.StretchFull(_planesText.gameObject, new Vector2(14f, 12f), new Vector2(-14f, -74f));
+            WindowChromeFactory.StretchFull(_planesText.gameObject, new Vector2(14f, 10f), new Vector2(-14f, -66f));
             _planesText.raycastTarget = false;
 
             // Unsupported / Guidance Banner Card
             var noticeCard = CreateMetricCard(stack.transform, sprites, "Status Notice", 84f);
             _noticeText = WindowChromeFactory.CreateTMP("NoticeBody", noticeCard.transform, "Ready", 13, FontStyles.Normal, NexoraTheme.TextSecondary, TextAlignmentOptions.TopLeft);
-            WindowChromeFactory.StretchFull(_noticeText.gameObject, new Vector2(14f, 10f), new Vector2(-14f, -26f));
+            WindowChromeFactory.StretchFull(_noticeText.gameObject, new Vector2(14f, 8f), new Vector2(-14f, -24f));
             _noticeText.raycastTarget = false;
 
             // Device & Graphics Info Card
-            var devCard = CreateMetricCard(stack.transform, sprites, "Device Specs", 82f);
+            var devCard = CreateMetricCard(stack.transform, sprites, "Device Specs", 96f);
             _hardwareText = WindowChromeFactory.CreateTMP("HardwareInfo", devCard.transform, "", 13, FontStyles.Normal, NexoraTheme.TextMuted, TextAlignmentOptions.TopLeft);
-            WindowChromeFactory.StretchFull(_hardwareText.gameObject, new Vector2(14f, 10f), new Vector2(-14f, -26f));
+            WindowChromeFactory.StretchFull(_hardwareText.gameObject, new Vector2(14f, 8f), new Vector2(-14f, -24f));
             _hardwareText.raycastTarget = false;
 
             // Action Buttons Row
@@ -183,7 +190,9 @@ namespace Nexora.Apps
             if (_hardwareText != null)
             {
                 string battery = SystemInfo.batteryLevel >= 0f ? $"{Mathf.RoundToInt(SystemInfo.batteryLevel * 100f)}%" : "N/A";
-                _hardwareText.text = $"GPU: {SystemInfo.graphicsDeviceType} · {Screen.width}x{Screen.height} · Bat: {battery}";
+                string inputName = _handRouter != null ? _handRouter.ActiveProviderName : "Touchscreen Direct";
+                long cpuFrames = _cpuBridge != null ? _cpuBridge.CpuFramesSampled : 0;
+                _hardwareText.text = $"Input: {inputName} · CPU Cam: {cpuFrames}\n{SystemInfo.graphicsDeviceType} · {Screen.width}x{Screen.height} · Bat: {battery}";
             }
         }
 

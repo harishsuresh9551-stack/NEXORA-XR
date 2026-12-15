@@ -37,7 +37,10 @@ namespace Nexora.Apps
 
             // Arrange curved floating pill pods along a smooth spatial arc (radius = 1.35m relative curvature)
             int count = items.Length;
-            float spacing = 128f;
+            float spacing = count > 8 ? 102f : 128f;
+            float podWidth = count > 8 ? 94f : 116f;
+            float podHeight = count > 8 ? 78f : 84f;
+            float fontSize = count > 8 ? 14f : 17f;
             float totalWidth = (count - 1) * spacing;
 
             for (int i = 0; i < count; i++)
@@ -45,17 +48,19 @@ namespace Nexora.Apps
                 var item = items[i];
                 float normalized = count > 1 ? (i / (float)(count - 1)) * 2f - 1f : 0f;
                 float x = -totalWidth * 0.5f + i * spacing;
-                float curveZ = -(1f - normalized * normalized) * 42f;
-                float curveYaw = normalized * -11f;
+                float curveZ = -(1f - normalized * normalized) * 48f;
+                float curveYaw = normalized * -13f;
 
                 var podGo = new GameObject($"DockPod_{item.id}", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
                 podGo.transform.SetParent(dockRoot.transform, false);
                 var canvas = podGo.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.WorldSpace;
                 canvas.worldCamera = worldCamera;
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = 18;
 
                 var rect = podGo.GetComponent<RectTransform>();
-                rect.sizeDelta = new Vector2(116f, 84f);
+                rect.sizeDelta = new Vector2(podWidth, podHeight);
                 rect.localPosition = new Vector3(x, 0f, curveZ);
                 rect.localRotation = Quaternion.Euler(0f, curveYaw, 0f);
 
@@ -103,8 +108,9 @@ namespace Nexora.Apps
                 dotImg.color = new Color(item.accent.r, item.accent.g, item.accent.b, 0.35f);
                 dotImg.raycastTarget = false;
 
-                var label = WindowChromeFactory.CreateTMP("Label", podGo.transform, item.shortLabel, 17, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.Center);
-                WindowChromeFactory.StretchFull(label.gameObject, new Vector2(6f, 10f), new Vector2(-6f, -24f));
+                var label = WindowChromeFactory.CreateTMP("Label", podGo.transform, item.shortLabel, fontSize, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.Center);
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                WindowChromeFactory.StretchFull(label.gameObject, new Vector2(4f, 10f), new Vector2(-4f, -24f));
                 label.raycastTarget = false;
 
                 _dockItems[item.id] = (bgImg, dotImg);
