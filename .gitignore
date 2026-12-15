@@ -1,0 +1,64 @@
+# Unity generated folders (match at root and inside My project/)
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+MemoryCaptures/
+Recordings/
+Screenshots/
+AgentScripts/
+
+# Asset Store / Package cache / Gradle
+Assets/AssetStoreTools*
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.vs/
+.vsconfig
+.idea/
+.vscode/
+
+# Unity3D generated meta / crash files
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+crashlytics-build.properties
+
+# Android / Mobile build artifacts and signing credentials
+*.apk
+*.aab
+*.unitypackage
+*.app
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+.env
+.env.*
+*credentials*
+*secret*
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
