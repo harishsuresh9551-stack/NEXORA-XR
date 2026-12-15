@@ -140,14 +140,45 @@ namespace Nexora.Apps
                 RefreshListAndEditor(sprites, audio);
             });
 
-            var listArea = WindowChromeFactory.CreateUIObject("NotesList", sideCard.transform);
-            WindowChromeFactory.StretchFull(listArea, new Vector2(8f, 8f), new Vector2(-8f, -54f));
-            var vlg = listArea.AddComponent<VerticalLayoutGroup>();
+            // ScrollView (ScrollRect -> Viewport (Image + RectMask2D) -> Content (VerticalLayoutGroup + ContentSizeFitter))
+            var scrollGo = WindowChromeFactory.CreateUIObject("NotesScrollView", sideCard.transform);
+            WindowChromeFactory.StretchFull(scrollGo, new Vector2(8f, 8f), new Vector2(-8f, -54f));
+            var scroll = scrollGo.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Elastic;
+            scroll.inertia = true;
+            scroll.scrollSensitivity = 28f;
+
+            var viewportGo = WindowChromeFactory.CreateUIObject("Viewport", scrollGo.transform);
+            WindowChromeFactory.StretchFull(viewportGo, Vector2.zero, Vector2.zero);
+            var vpImg = viewportGo.AddComponent<UnityEngine.UI.Image>();
+            vpImg.color = new Color(0f, 0f, 0f, 0f);
+            vpImg.raycastTarget = true;
+            viewportGo.AddComponent<RectMask2D>();
+            scroll.viewport = viewportGo.GetComponent<RectTransform>();
+
+            var contentGo = WindowChromeFactory.CreateUIObject("NotesListContent", viewportGo.transform);
+            var contentRt = contentGo.GetComponent<RectTransform>();
+            contentRt.anchorMin = new Vector2(0f, 1f);
+            contentRt.anchorMax = new Vector2(1f, 1f);
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            contentRt.anchoredPosition = Vector2.zero;
+            contentRt.sizeDelta = new Vector2(0f, 0f);
+
+            var vlg = contentGo.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 6f;
+            vlg.padding = new RectOffset(2, 2, 2, 2);
             vlg.childControlWidth = true;
             vlg.childControlHeight = false;
             vlg.childForceExpandWidth = true;
-            _sidebarContent = listArea.transform;
+
+            var csf = contentGo.AddComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            scroll.content = contentRt;
+            _sidebarContent = contentGo.transform;
 
             // Right Editor Pane (66% width)
             var editorCard = WindowChromeFactory.CreateUIObject("EditorPane", contentRoot);
@@ -211,17 +242,17 @@ namespace Nexora.Apps
             }
             _sidebarButtons.Clear();
 
-            for (int i = 0; i < _store.Notes.Count && i < 8; i++)
+            for (int i = 0; i < _store.Notes.Count; i++)
             {
                 int idx = i;
                 var note = _store.Notes[i];
-                Color col = idx == _selectedIndex ? new Color(0.18f, 0.42f, 0.68f, 0.9f) : NexoraTheme.ButtonNormal;
-                var btn = WindowChromeFactory.CreateGlassButton(_sidebarContent, sprites, audio, $"NoteRow_{i}", note.title, col, 14, () =>
+                Color col = idx == _selectedIndex ? new Color(0.18f, 0.42f, 0.68f, 0.92f) : NexoraTheme.ButtonNormal;
+                var btn = WindowChromeFactory.CreateGlassButton(_sidebarContent, sprites, audio, $"NoteRow_{i}", note.title, col, 13, () =>
                 {
                     _selectedIndex = idx;
                     RefreshListAndEditor(sprites, audio);
                 });
-                btn.gameObject.AddComponent<LayoutElement>().preferredHeight = 42f;
+                btn.gameObject.AddComponent<LayoutElement>().preferredHeight = 52f;
                 _sidebarButtons.Add(btn.gameObject);
             }
 

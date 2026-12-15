@@ -34,6 +34,12 @@ namespace Nexora.XR
 
         private readonly List<ARRaycastHit> _raycastHits = new List<ARRaycastHit>(8);
         private ARAnchor _workspaceAnchor;
+        private GameObject _reticleGo;
+        private LineRenderer _reticleRing;
+        private Material _reticleMat;
+        private Pose _lastSurfaceHitPose;
+        private ARPlane _lastHitPlane;
+        private bool _hasSurfaceHit;
         private bool _hasInitialPlacement;
         private bool _planesVisible = true;
         private bool _snapToSurfaces;
@@ -65,6 +71,7 @@ namespace Nexora.XR
         {
             ResolveReferences();
             ConfigureCameraAndSubsystems();
+            BuildSurfaceReticle();
         }
 
         private void OnEnable()
@@ -94,11 +101,20 @@ namespace Nexora.XR
 
         private void Update()
         {
-            // Keep tracking status accurate if unsupported / Editor fallback mode is active
             if (IsUnsupportedFallback)
             {
+                if (_reticleGo != null && _reticleGo.activeSelf) _reticleGo.SetActive(false);
                 HandleEditorFallbackOrbit();
+                return;
             }
+
+            UpdateSurfacePlacementReticle();
+        }
+
+        private void OnDestroy()
+        {
+            if (_reticleMat != null) Destroy(_reticleMat);
+            if (_reticleGo != null) Destroy(_reticleGo);
         }
 
         public void SetReferences(
@@ -196,19 +212,37 @@ namespace Nexora.XR
             if (cam == null || workspaceRoot == null) return;
 
             Pose targetPose = ComputeFrontPose(cam, defaultWorkspaceDistance);
+            ARPlane targetPlane = null;
 
-            if (_snapToSurfaces && raycastManager != null && raycastManager.enabled)
+            if ((_snapToSurfaces || _hasSurfaceHit) && raycastManager != null && raycastManager.enabled)
             {
                 Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
                 if (raycastManager.Raycast(center, _raycastHits, TrackableType.PlaneWithinPolygon))
                 {
                     Pose hitPose = _raycastHits[0].pose;
+                    targetPlane = _raycastHits[0].trackable as ARPlane;
                     Vector3 flatForward = cam.transform.forward;
                     flatForward.y = 0f;
                     if (flatForward.sqrMagnitude < 0.001f) flatForward = Vector3.forward;
                     targetPose = new Pose(
-                        hitPose.position + Vector3.up * 0.38f,
+                        hitPose.position + Vector3.up * 0.42f,
                         Quaternion.LookRotation(flatForward.normalized, Vector3.up));
+                }
+            }
+
+            if (targetPlane != null && anchorManager != null && anchorManager.enabled && IsTracking)
+            {
+                DetachCurrentAnchor();
+                ARAnchor attached = anchorManager.AttachAnchor(targetPlane, targetPose);
+                if (attached != null)
+                {
+                    _workspaceAnchor = attached;
+                    workspaceRoot.SetParent(_workspaceAnchor.transform, false);
+                    workspaceRoot.localPosition = Vector3.zero;
+                    workspaceRoot.localRotation = Quaternion.identity;
+                    _hasInitialPlacement = true;
+                    StateUpdated?.Invoke();
+                    return;
                 }
             }
 
@@ -438,6 +472,64 @@ namespace Nexora.XR
                 _fallbackYaw += delta.x * 0.14f;
                 _fallbackPitch = Mathf.Clamp(_fallbackPitch - delta.y * 0.14f, -35f, 35f);
                 cam.transform.localRotation = Quaternion.Euler(_fallbackPitch, _fallbackYaw, 0f);
+            }
+        }
+
+        private void BuildSurfaceReticle()
+        {
+            _reticleGo = new GameObject("NexoraSurfaceReticle");
+            _reticleRing = _reticleGo.AddComponent<LineRenderer>();
+            _reticleRing.useWorldSpace = false;
+            _reticleRing.loop = true;
+            _reticleRing.widthMultiplier = 0.008f;
+            const int segments = 32;
+            _reticleRing.positionCount = segments;
+
+            for (int i = 0; i < segments; i++)
+            {
+                float a = (i / (float)segments) * Mathf.PI * 2f;
+                _reticleRing.SetPosition(i, new Vector3(Mathf.Cos(a) * 0.09f, 0.003f, Mathf.Sin(a) * 0.09f));
+            }
+
+            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (shader != null)
+            {
+                _reticleMat = new Material(shader);
+                Color ringColor = new Color(0.24f, 0.84f, 1.0f, 0.85f);
+                if (_reticleMat.HasProperty("_BaseColor")) _reticleMat.SetColor("_BaseColor", ringColor);
+                if (_reticleMat.HasProperty("_Color")) _reticleMat.SetColor("_Color", ringColor);
+                _reticleRing.sharedMaterial = _reticleMat;
+            }
+            _reticleGo.SetActive(false);
+        }
+
+        private void UpdateSurfacePlacementReticle()
+        {
+            if (_reticleGo == null) return;
+
+            if (!IsTracking || raycastManager == null || !raycastManager.enabled || (!_planesVisible && !_snapToSurfaces))
+            {
+                _hasSurfaceHit = false;
+                if (_reticleGo.activeSelf) _reticleGo.SetActive(false);
+                return;
+            }
+
+            Vector2 screenCenter = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            if (raycastManager.Raycast(screenCenter, _raycastHits, TrackableType.PlaneWithinPolygon))
+            {
+                _lastSurfaceHitPose = _raycastHits[0].pose;
+                _lastHitPlane = _raycastHits[0].trackable as ARPlane;
+                _hasSurfaceHit = true;
+
+                if (!_reticleGo.activeSelf) _reticleGo.SetActive(true);
+                _reticleGo.transform.SetPositionAndRotation(_lastSurfaceHitPose.position, _lastSurfaceHitPose.rotation);
+                float pulse = 1.0f + Mathf.Sin(Time.unscaledTime * 3.5f) * 0.08f;
+                _reticleGo.transform.localScale = Vector3.one * pulse;
+            }
+            else
+            {
+                _hasSurfaceHit = false;
+                if (_reticleGo.activeSelf) _reticleGo.SetActive(false);
             }
         }
     }

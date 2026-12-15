@@ -39,6 +39,8 @@ namespace Nexora.UI
         private UnityEngine.UI.Image _statusDot;
         private TextMeshProUGUI _statusHeaderText;
         private bool _hudVisible = true;
+        private bool _mediaCinemaActive;
+        private int _nextSortOrder = 20;
 
         private void Awake()
         {
@@ -127,8 +129,31 @@ namespace Nexora.UI
             }
         }
 
+        public void ToggleMediaCinemaMode()
+        {
+            _mediaCinemaActive = !_mediaCinemaActive;
+            if (_windows.TryGetValue("media", out var mediaWin))
+            {
+                mediaWin.OpenWindow();
+                mediaWin.SetUserScaleDirect(_mediaCinemaActive ? 1.38f : 1.0f);
+            }
+
+            if (_mediaCinemaActive)
+            {
+                if (_windows.TryGetValue("launcher", out var l) && l.IsOpen) l.MinimizeWindow();
+                if (_windows.TryGetValue("diagnostics", out var d) && d.IsOpen) d.MinimizeWindow();
+            }
+            else
+            {
+                if (_windows.TryGetValue("launcher", out var l)) l.OpenWindow();
+                if (_windows.TryGetValue("diagnostics", out var d)) d.OpenWindow();
+                mediaWin?.FocusWindow();
+            }
+        }
+
         public void ResetSpatialWorkspace()
         {
+            _mediaCinemaActive = false;
             foreach (var win in _windows.Values)
             {
                 win.ResetTransformToDefault();
@@ -158,7 +183,7 @@ namespace Nexora.UI
                 new Vector3(0f, 0.05f, 0.05f), ArcFacing(new Vector3(0f, 0.05f, 0.05f)),
                 startOpen: true, allowClose: false);
             _mediaApp = mediaChrome.Window.gameObject.AddComponent<MediaPlayerApp>();
-            _mediaApp.BuildUI(mediaChrome.ContentRoot, _sprites, _audio, bundledMediaClips);
+            _mediaApp.BuildUI(mediaChrome.ContentRoot, _sprites, _audio, bundledMediaClips, ToggleMediaCinemaMode);
             RegisterWindow(mediaChrome.Window, cam);
 
             // 2. Left-Side Floating Application Launcher
@@ -224,7 +249,7 @@ namespace Nexora.UI
             var calcPos = new Vector3(0.32f, 0.06f, -0.26f);
             var calcChrome = WindowChromeFactory.CreateWindow(
                 spatialHub, _sprites, _audio, "calc", "Calculator",
-                new Vector2(420f, 540f), 0.00095f,
+                new Vector2(420f, 560f), 0.00095f,
                 calcPos, ArcFacing(calcPos),
                 startOpen: false, allowClose: true);
             _calculatorApp = calcChrome.Window.gameObject.AddComponent<CalculatorApp>();
@@ -371,6 +396,8 @@ namespace Nexora.UI
         private void RegisterWindow(SpatialWindow win, Camera cam)
         {
             win.SetWorldCamera(cam);
+            win.SetSortingOrder(++_nextSortOrder);
+            win.Focused += w => w.SetSortingOrder(++_nextSortOrder);
             win.StateChanged += (_, _) => SyncAllWindowStates();
             _windows[win.WindowId] = win;
         }

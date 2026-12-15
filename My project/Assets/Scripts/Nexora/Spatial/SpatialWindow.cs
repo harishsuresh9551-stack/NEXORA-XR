@@ -183,6 +183,21 @@ namespace Nexora.Spatial
             }
         }
 
+        public void SetSortingOrder(int order)
+        {
+            if (_canvas != null)
+            {
+                _canvas.overrideSorting = true;
+                _canvas.sortingOrder = order;
+            }
+        }
+
+        public void SetUserScaleDirect(float targetScale)
+        {
+            _userScale = Mathf.Clamp(targetScale, minScale, maxScale);
+            ShowBadge($"Size {Mathf.RoundToInt(_userScale * 100f)}%");
+        }
+
         public void SetGlassOpacity(float opacity)
         {
             _glassOpacity = Mathf.Clamp(opacity, 0.35f, 0.96f);

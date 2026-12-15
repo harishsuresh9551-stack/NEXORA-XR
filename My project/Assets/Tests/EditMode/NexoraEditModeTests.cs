@@ -31,7 +31,14 @@ namespace Nexora.Tests
             Assert.IsTrue(CalculatorEvaluator.TryEvaluate("-5+12.5", out double r3));
             Assert.AreEqual(7.5, r3, 1e-6);
 
+            Assert.IsTrue(CalculatorEvaluator.TryEvaluate("(2+3)×4", out double r4));
+            Assert.AreEqual(20.0, r4, 1e-6);
+
+            Assert.IsTrue(CalculatorEvaluator.TryEvaluate("sqrt(81)+5", out double r5));
+            Assert.AreEqual(14.0, r5, 1e-6);
+
             Assert.IsFalse(CalculatorEvaluator.TryEvaluate("10÷0", out _));
+            Assert.IsFalse(CalculatorEvaluator.TryEvaluate("sqrt(-4)", out _));
             Assert.AreEqual("42", CalculatorEvaluator.FormatResult(42.0));
         }
 

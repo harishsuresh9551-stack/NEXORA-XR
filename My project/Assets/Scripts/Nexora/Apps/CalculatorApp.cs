@@ -78,6 +78,23 @@ namespace Nexora.Apps
                 i++;
                 return ParseFactor(s, ref i);
             }
+            if (i < s.Length && s[i] == '(')
+            {
+                i++;
+                double inner = ParseExpression(s, ref i);
+                if (i >= s.Length || s[i] != ')') throw new FormatException("Unclosed parenthesis");
+                i++;
+                return inner;
+            }
+            if (s.Length - i >= 5 && string.Compare(s, i, "sqrt(", 0, 5, StringComparison.OrdinalIgnoreCase) == 0)
+            {
+                i += 5;
+                double val = ParseExpression(s, ref i);
+                if (i >= s.Length || s[i] != ')') throw new FormatException("Unclosed sqrt");
+                i++;
+                if (val < 0.0) throw new ArgumentOutOfRangeException(nameof(val));
+                return Math.Sqrt(val);
+            }
 
             int start = i;
             bool sawDot = false;
@@ -123,7 +140,7 @@ namespace Nexora.Apps
             dRect.anchorMin = new Vector2(0f, 1f);
             dRect.anchorMax = new Vector2(1f, 1f);
             dRect.pivot = new Vector2(0.5f, 1f);
-            dRect.offsetMin = new Vector2(6f, -122f);
+            dRect.offsetMin = new Vector2(6f, -110f);
             dRect.offsetMax = new Vector2(-6f, -6f);
             var dBg = dispCard.AddComponent<UnityEngine.UI.Image>();
             dBg.sprite = sprites.GlassPanel;
@@ -132,25 +149,47 @@ namespace Nexora.Apps
             dBg.raycastTarget = false;
 
             _historyText = WindowChromeFactory.CreateTMP("History", dispCard.transform, "", 12, FontStyles.Normal, NexoraTheme.TextMuted, TextAlignmentOptions.TopRight);
-            WindowChromeFactory.StretchFull(_historyText.gameObject, new Vector2(14f, 76f), new Vector2(-14f, -6f));
+            WindowChromeFactory.StretchFull(_historyText.gameObject, new Vector2(14f, 68f), new Vector2(-14f, -6f));
             _historyText.raycastTarget = false;
 
             _exprText = WindowChromeFactory.CreateTMP("Expression", dispCard.transform, "", 15, FontStyles.Normal, NexoraTheme.AccentCyan, TextAlignmentOptions.MidlineRight);
-            WindowChromeFactory.StretchFull(_exprText.gameObject, new Vector2(14f, 44f), new Vector2(-14f, -40f));
+            WindowChromeFactory.StretchFull(_exprText.gameObject, new Vector2(14f, 40f), new Vector2(-14f, -34f));
             _exprText.raycastTarget = false;
 
-            _displayText = WindowChromeFactory.CreateTMP("Display", dispCard.transform, "0", 36, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.BottomRight);
-            WindowChromeFactory.StretchFull(_displayText.gameObject, new Vector2(14f, 6f), new Vector2(-14f, -66f));
+            _displayText = WindowChromeFactory.CreateTMP("Display", dispCard.transform, "0", 34, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.BottomRight);
+            WindowChromeFactory.StretchFull(_displayText.gameObject, new Vector2(14f, 4f), new Vector2(-14f, -58f));
             _displayText.raycastTarget = false;
 
-            // Keypad Grid (4x5) sized to fit 420x540 window without clipping
+            // Scientific Expression Strip
+            var sciStrip = WindowChromeFactory.CreateUIObject("SciStrip", contentRoot);
+            var sciRect = sciStrip.GetComponent<RectTransform>();
+            sciRect.anchorMin = new Vector2(0f, 1f);
+            sciRect.anchorMax = new Vector2(1f, 1f);
+            sciRect.pivot = new Vector2(0.5f, 1f);
+            sciRect.offsetMin = new Vector2(6f, -156f);
+            sciRect.offsetMax = new Vector2(-6f, -116f);
+            var sciHlg = sciStrip.AddComponent<HorizontalLayoutGroup>();
+            sciHlg.spacing = 8f;
+            sciHlg.childControlWidth = true;
+            sciHlg.childControlHeight = true;
+            sciHlg.childForceExpandWidth = true;
+            sciHlg.childForceExpandHeight = true;
+
+            foreach (var sciKey in new[] { "(", ")", "sqrt(", "x^2" })
+            {
+                string cap = sciKey;
+                string label = cap == "sqrt(" ? "sqrt" : cap;
+                WindowChromeFactory.CreateGlassButton(sciStrip.transform, sprites, audio, $"Sci_{label}", label, new Color(0.14f, 0.22f, 0.38f, 0.88f), 15, () => PressScientific(cap));
+            }
+
+            // Keypad Grid (4x5) sized cleanly inside 420x560 window
             var gridGo = WindowChromeFactory.CreateUIObject("KeypadGrid", contentRoot);
-            WindowChromeFactory.StretchFull(gridGo, new Vector2(6f, 6f), new Vector2(-6f, -130f));
+            WindowChromeFactory.StretchFull(gridGo, new Vector2(6f, 6f), new Vector2(-6f, -162f));
             var grid = gridGo.AddComponent<GridLayoutGroup>();
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 4;
             grid.spacing = new Vector2(8f, 7f);
-            grid.cellSize = new Vector2(86f, 52f);
+            grid.cellSize = new Vector2(86f, 50f);
 
             string[] keys =
             {
@@ -174,6 +213,33 @@ namespace Nexora.Apps
                 float fontSz = captured == "DEL" ? 16f : 21f;
                 WindowChromeFactory.CreateGlassButton(gridGo.transform, sprites, audio, $"Key_{captured}", captured, btnColor, fontSz, () => PressKey(captured));
             }
+        }
+
+        public void PressScientific(string token)
+        {
+            if (token == "x^2")
+            {
+                if (CalculatorEvaluator.TryEvaluate(_expression.Length > 0 ? _expression : _displayValue, out double val))
+                {
+                    string sq = CalculatorEvaluator.FormatResult(val * val);
+                    _history.Insert(0, $"({val})^2 = {sq}");
+                    if (_history.Count > 3) _history.RemoveAt(_history.Count - 1);
+                    _expression = sq;
+                    _displayValue = sq;
+                    _justEvaluated = true;
+                    RefreshDisplay();
+                }
+                return;
+            }
+
+            if (_justEvaluated)
+            {
+                _expression = "";
+                _justEvaluated = false;
+            }
+            _expression += token;
+            _displayValue = _expression;
+            RefreshDisplay();
         }
 
         public void PressKey(string key)

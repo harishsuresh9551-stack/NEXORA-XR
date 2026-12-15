@@ -30,7 +30,10 @@ namespace Nexora.Apps
         private TextMeshProUGUI _speedBtnLabel;
         private TextMeshProUGUI _muteBtnLabel;
         private TextMeshProUGUI _sourceInfoText;
+        private TextMeshProUGUI _cinemaBtnLabel;
         private Slider _scrubber;
+        private Action _onToggleCinema;
+        private bool _isCinema;
 
         private int _currentIndex;
         private int _speedIndex = 1;
@@ -58,8 +61,14 @@ namespace Nexora.Apps
             RebuildPlaylist();
         }
 
-        public void BuildUI(RectTransform contentRoot, ProceduralGlassSprites sprites, NexoraAudioSynth audio, IEnumerable<VideoClip> initialClips)
+        public void BuildUI(
+            RectTransform contentRoot,
+            ProceduralGlassSprites sprites,
+            NexoraAudioSynth audio,
+            IEnumerable<VideoClip> initialClips,
+            Action onToggleCinema = null)
         {
+            _onToggleCinema = onToggleCinema;
             _renderTexture = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32)
             {
                 name = "NexoraMediaRT",
@@ -189,7 +198,9 @@ namespace Nexora.Apps
             _speedBtnLabel = spdBtn.GetComponentInChildren<TextMeshProUGUI>();
             var muteBtn = WindowChromeFactory.CreateGlassButton(btnRow.transform, sprites, audio, "MuteBtn", "Audio On", NexoraTheme.ButtonNormal, 14, ToggleMute);
             _muteBtnLabel = muteBtn.GetComponentInChildren<TextMeshProUGUI>();
-            WindowChromeFactory.CreateGlassButton(btnRow.transform, sprites, audio, "ScanBtn", "Scan Local", NexoraTheme.ButtonNormal, 14, RebuildPlaylist);
+            WindowChromeFactory.CreateGlassButton(btnRow.transform, sprites, audio, "ScanBtn", "Scan", NexoraTheme.ButtonNormal, 14, RequestMediaScanAndRebuild);
+            var cinemaBtn = WindowChromeFactory.CreateGlassButton(btnRow.transform, sprites, audio, "CinemaBtn", "Cinema", new Color(0.28f, 0.22f, 0.50f, 0.90f), 14, ToggleCinema);
+            _cinemaBtnLabel = cinemaBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             InitFallbackVisualizerTexture();
             SetBundledClips(initialClips);
@@ -234,6 +245,29 @@ namespace Nexora.Apps
                 Destroy(_renderTexture);
             }
             if (_fallbackTex != null) Destroy(_fallbackTex);
+        }
+
+        public void ToggleCinema()
+        {
+            _isCinema = !_isCinema;
+            if (_cinemaBtnLabel != null) _cinemaBtnLabel.text = _isCinema ? "Exit" : "Cinema";
+            _onToggleCinema?.Invoke();
+        }
+
+        public void RequestMediaScanAndRebuild()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            const string readVideoPerm = "android.permission.READ_MEDIA_VIDEO";
+            if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(readVideoPerm))
+            {
+                var callbacks = new UnityEngine.Android.PermissionCallbacks();
+                callbacks.PermissionGranted += _ => RebuildPlaylist();
+                callbacks.PermissionDenied += _ => RebuildPlaylist();
+                UnityEngine.Android.Permission.RequestUserPermission(readVideoPerm, callbacks);
+                return;
+            }
+#endif
+            RebuildPlaylist();
         }
 
         public void RebuildPlaylist()

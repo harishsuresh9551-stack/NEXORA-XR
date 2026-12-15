@@ -183,7 +183,7 @@ namespace Nexora.Editor
             if (summary.result != BuildResult.Succeeded)
             {
                 throw new InvalidOperationException(
-                    $"Android APK build failed ({summary.result}) with {summary.totalErrors} error(s) in {summary.totalTime.TotalSeconds:0.1f}s.");
+                    $"Android APK build failed ({summary.result}) with {summary.totalErrors} error(s) in {summary.totalTime.TotalSeconds:F1}s.");
             }
 
             if (!File.Exists(outputApk))
@@ -192,7 +192,7 @@ namespace Nexora.Editor
             }
 
             long bytes = new FileInfo(outputApk).Length;
-            Debug.Log($"[NEXORA Build] SUCCESS! APK created: {outputApk} ({bytes / (1024f * 1024f):0.2f} MB) in {summary.totalTime.TotalSeconds:0.1f}s.");
+            Debug.Log($"[NEXORA Build] SUCCESS! APK created: {outputApk} ({bytes / (1024f * 1024f):F2} MB) in {summary.totalTime.TotalSeconds:F1}s.");
 
             // Mirror APK into repo-root Builds/Android/NEXORA-XR-alpha.apk as well so both paths exist
             string repoRoot = Path.GetFullPath(Path.Combine(projectRoot, ".."));

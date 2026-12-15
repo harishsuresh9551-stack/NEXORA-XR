@@ -67,9 +67,13 @@ namespace Nexora.Tests.PlayMode
 
             var calc = Object.FindAnyObjectByType<CalculatorApp>(FindObjectsInactive.Include);
             Assert.IsNotNull(calc);
+            calc.PressKey("(");
             calc.PressKey("8");
+            calc.PressKey("+");
+            calc.PressKey("4");
+            calc.PressKey(")");
             calc.PressKey("×");
-            calc.PressKey("7");
+            calc.PressKey("5");
             calc.PressKey("=");
 
             var diag = Object.FindAnyObjectByType<DiagnosticsApp>(FindObjectsInactive.Include);
@@ -85,6 +89,14 @@ namespace Nexora.Tests.PlayMode
             controller.OpenOrToggleWindow("calc");
             yield return new WaitForSecondsRealtime(0.55f);
             CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-apps-open.png");
+
+            // Verify Cinema mode toggle scales Media center and minimizes side panels cleanly
+            media.ToggleCinema();
+            yield return new WaitForSecondsRealtime(0.25f);
+            var mediaWin = System.Array.Find(windows, w => w.WindowId == "media");
+            Assert.Greater(mediaWin.UserScale, 1.25f);
+            media.ToggleCinema();
+            yield return null;
 
             var notesWin = System.Array.Find(windows, w => w.WindowId == "notes");
             Assert.IsTrue(notesWin.IsOpen);
