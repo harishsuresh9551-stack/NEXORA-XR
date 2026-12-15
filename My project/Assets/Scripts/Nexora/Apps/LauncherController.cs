@@ -24,7 +24,9 @@ namespace Nexora.Apps
             (string id, string title, string subtitle, Color accent, Action onSelect)[] apps,
             Action onAnchorDrop,
             Action onRecenter,
-            Action onTogglePlanes)
+            Action onTogglePlanes,
+            Action onSmartArrange = null,
+            Action onToggleVrMode = null)
         {
             var header = WindowChromeFactory.CreateTMP("AppsHeader", contentRoot, "SPATIAL APPLICATIONS", 13, FontStyles.Bold, NexoraTheme.TextMuted, TextAlignmentOptions.MidlineLeft);
             var hdrRect = header.rectTransform;
@@ -40,7 +42,7 @@ namespace Nexora.Apps
             var srRect = listContent.parent.parent.GetComponent<RectTransform>();
             srRect.anchorMin = new Vector2(0f, 0f);
             srRect.anchorMax = new Vector2(1f, 1f);
-            srRect.offsetMin = new Vector2(4f, 166f);
+            srRect.offsetMin = new Vector2(4f, 178f);
             srRect.offsetMax = new Vector2(-4f, -28f);
 
             var vlg = listContent.gameObject.AddComponent<VerticalLayoutGroup>();
@@ -66,7 +68,7 @@ namespace Nexora.Apps
             mrRect.anchorMax = new Vector2(1f, 0f);
             mrRect.pivot = new Vector2(0.5f, 0f);
             mrRect.offsetMin = new Vector2(4f, 4f);
-            mrRect.offsetMax = new Vector2(-4f, 160f);
+            mrRect.offsetMax = new Vector2(-4f, 172f);
 
             var mrVlg = mrDock.AddComponent<VerticalLayoutGroup>();
             mrVlg.spacing = 6f;
@@ -77,17 +79,25 @@ namespace Nexora.Apps
             mrVlg.childForceExpandHeight = false;
 
             var envHeader = WindowChromeFactory.CreateTMP("EnvHeader", mrDock.transform, "MIXED REALITY CONTROLS", 12, FontStyles.Bold, NexoraTheme.TextMuted, TextAlignmentOptions.MidlineLeft);
-            envHeader.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+            envHeader.gameObject.AddComponent<LayoutElement>().preferredHeight = 18f;
             envHeader.raycastTarget = false;
 
             var anchorBtn = WindowChromeFactory.CreateGlassButton(mrDock.transform, sprites, audio, "DropAnchorBtn", "Pin Workspace Anchor", new Color(0.14f, 0.24f, 0.42f, 0.88f), 14, () => onAnchorDrop?.Invoke());
-            anchorBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
+            anchorBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 36f;
 
-            var recenterBtn = WindowChromeFactory.CreateGlassButton(mrDock.transform, sprites, audio, "RecenterBtn", "Recenter Spatial Hub", NexoraTheme.ButtonNormal, 14, () => onRecenter?.Invoke());
-            recenterBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
+            var rowA = WindowChromeFactory.CreateUIObject("MrRowA", mrDock.transform);
+            rowA.AddComponent<LayoutElement>().preferredHeight = 36f;
+            var ha = rowA.AddComponent<HorizontalLayoutGroup>();
+            ha.spacing = 6f; ha.childControlWidth = true; ha.childControlHeight = true; ha.childForceExpandWidth = true; ha.childForceExpandHeight = true;
+            WindowChromeFactory.CreateGlassButton(rowA.transform, sprites, audio, "RecenterBtn", "Recenter", NexoraTheme.ButtonNormal, 13, () => onRecenter?.Invoke());
+            WindowChromeFactory.CreateGlassButton(rowA.transform, sprites, audio, "ArrangeBtn", "Arrange Grid", NexoraTheme.ButtonNormal, 13, () => onSmartArrange?.Invoke());
 
-            var planesBtn = WindowChromeFactory.CreateGlassButton(mrDock.transform, sprites, audio, "PlanesToggleBtn", "Toggle AR Plane Mesh", NexoraTheme.ButtonNormal, 14, () => onTogglePlanes?.Invoke());
-            planesBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
+            var rowB = WindowChromeFactory.CreateUIObject("MrRowB", mrDock.transform);
+            rowB.AddComponent<LayoutElement>().preferredHeight = 36f;
+            var hb = rowB.AddComponent<HorizontalLayoutGroup>();
+            hb.spacing = 6f; hb.childControlWidth = true; hb.childControlHeight = true; hb.childForceExpandWidth = true; hb.childForceExpandHeight = true;
+            WindowChromeFactory.CreateGlassButton(rowB.transform, sprites, audio, "PlanesToggleBtn", "AR Planes", NexoraTheme.ButtonNormal, 13, () => onTogglePlanes?.Invoke());
+            WindowChromeFactory.CreateGlassButton(rowB.transform, sprites, audio, "VrModeLauncherBtn", "VR Mode", new Color(0.28f, 0.36f, 0.66f, 0.90f), 13, () => onToggleVrMode?.Invoke());
         }
 
         private void CreateAppRow(

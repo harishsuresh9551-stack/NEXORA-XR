@@ -16,6 +16,19 @@ namespace Nexora.Spatial
 
         private readonly List<UIVertex> _sourceVerts = new List<UIVertex>(64);
         private readonly List<UIVertex> _curvedVerts = new List<UIVertex>(256);
+        private float _multiplier = 1.0f;
+
+        protected override void OnEnable()
+        {
+            base.OnEnable();
+            _multiplier = Nexora.Core.NexoraTheme.DefaultCurvatureAmount;
+        }
+
+        public void SetCurvatureMultiplier(float mult)
+        {
+            _multiplier = Mathf.Clamp(mult, 0f, 2.2f);
+            if (graphic != null) graphic.SetVerticesDirty();
+        }
 
         public override void ModifyMesh(VertexHelper vh)
         {
@@ -25,13 +38,14 @@ namespace Nexora.Spatial
             vh.GetUIVertexStream(_sourceVerts);
             if (_sourceVerts.Count < 4) return;
 
+            float k = curvatureStrength * _multiplier;
             float maxAbsX = 0f;
             for (int i = 0; i < _sourceVerts.Count; i++)
             {
                 float ax = Mathf.Abs(_sourceVerts[i].position.x);
                 if (ax > maxAbsX) maxAbsX = ax;
             }
-            float centerOffset = maxAbsX * maxAbsX * curvatureStrength * 0.45f;
+            float centerOffset = maxAbsX * maxAbsX * k * 0.45f;
 
             // Subdivide simple 2-triangle quad (RawImage) into vertical strips so curve is visibly smooth
             if (_sourceVerts.Count == 6 && horizontalSubdivisions > 1)
@@ -62,8 +76,8 @@ namespace Nexora.Spatial
                     float t1 = (s + 1) / (float)horizontalSubdivisions;
                     float x0 = Mathf.Lerp(minX, maxX, t0);
                     float x1 = Mathf.Lerp(minX, maxX, t1);
-                    float z0 = centerOffset - (x0 * x0) * curvatureStrength;
-                    float z1 = centerOffset - (x1 * x1) * curvatureStrength;
+                    float z0 = centerOffset - (x0 * x0) * k;
+                    float z1 = centerOffset - (x1 * x1) * k;
                     float u0 = Mathf.Lerp(uvMin.x, uvMax.x, t0);
                     float u1 = Mathf.Lerp(uvMin.x, uvMax.x, t1);
 
@@ -106,7 +120,7 @@ namespace Nexora.Spatial
             for (int i = 0; i < count; i++)
             {
                 vh.PopulateUIVertex(ref v, i);
-                v.position.z += centerOffset - (v.position.x * v.position.x) * curvatureStrength;
+                v.position.z += centerOffset - (v.position.x * v.position.x) * k;
                 vh.SetUIVertex(v, i);
             }
         }

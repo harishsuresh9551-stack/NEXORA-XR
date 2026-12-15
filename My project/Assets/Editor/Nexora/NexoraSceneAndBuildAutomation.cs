@@ -127,9 +127,14 @@ namespace Nexora.Editor
             var handRouter = rigGo.AddComponent<SpatialHandGestureRouter>();
             var cpuBridge = rigGo.AddComponent<ArCameraCpuFrameProvider>();
             cpuBridge.BindCameraManager(camMgr);
+            var handTracker = rigGo.AddComponent<MediaPipeAndroidHandTracker>();
+            handTracker.BindFrameProvider(cpuBridge);
+            handRouter.RegisterProvider(handTracker);
+
+            var vrController = rigGo.AddComponent<ExperimentalImmersiveVrController>();
 
             var workspaceCtrl = rigGo.AddComponent<NexoraWorkspaceController>();
-            workspaceCtrl.SetSceneBindings(arEnv, gestures, hubGo.transform, handRouter, cpuBridge);
+            workspaceCtrl.SetSceneBindings(arEnv, gestures, hubGo.transform, handRouter, cpuBridge, handTracker, vrController);
 
             var clips = FindShowcaseClips();
             workspaceCtrl.SetBundledClips(clips);

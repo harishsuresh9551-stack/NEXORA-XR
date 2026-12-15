@@ -17,6 +17,7 @@ using Nexora.Core;
 using Nexora.Input;
 using Nexora.Spatial;
 using Nexora.UI;
+using Nexora.XR;
 using Object = UnityEngine.Object;
 
 namespace Nexora.Tests
@@ -127,6 +128,8 @@ namespace Nexora.Tests
             Assert.IsNotNull(eventSystem.GetComponent<InputSystemUIInputModule>(), "EventSystem must use InputSystemUIInputModule.");
             Assert.IsNotNull(Object.FindAnyObjectByType<SpatialHandGestureRouter>(), "SpatialHandGestureRouter required.");
             Assert.IsNotNull(Object.FindAnyObjectByType<ArCameraCpuFrameProvider>(), "ArCameraCpuFrameProvider required.");
+            Assert.IsNotNull(Object.FindAnyObjectByType<MediaPipeAndroidHandTracker>(), "MediaPipeAndroidHandTracker required.");
+            Assert.IsNotNull(Object.FindAnyObjectByType<ExperimentalImmersiveVrController>(), "ExperimentalImmersiveVrController required.");
         }
 
         [Test]
@@ -196,6 +199,126 @@ namespace Nexora.Tests
             }
             finally
             {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Test]
+        public void DualHandGestureEvaluator_RecognizesDualPinchScaleRotationPalmFistAndSwipe()
+        {
+            var eval = new DualHandGestureEvaluator();
+            eval.SetCalibration(0.30f, 1.1f);
+
+            static void FillHand(SingleHandLandmarks h, bool tracked, Vector2 center, bool pinching, bool extended, bool fist)
+            {
+                h.IsTracked = tracked;
+                h.Confidence = 0.95f;
+                h.Chirality = HandChirality.Right;
+                h.NormalizedLandmarks[0] = new Vector3(center.x, center.y + 0.14f, 0f);
+                h.NormalizedLandmarks[5] = new Vector3(center.x - 0.04f, center.y, 0f);
+                h.NormalizedLandmarks[9] = new Vector3(center.x, center.y, 0f);
+                h.NormalizedLandmarks[17] = new Vector3(center.x + 0.05f, center.y + 0.01f, 0f);
+
+                float fingerScale = extended ? 0.28f : 0.14f;
+                int[] mcp = { 5, 9, 13, 17 };
+                int[] pip = { 6, 10, 14, 18 };
+                int[] tip = { 8, 12, 16, 20 };
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector2 basePt = new Vector2(center.x + (i - 1.5f) * 0.025f, center.y);
+                    h.NormalizedLandmarks[mcp[i]] = basePt;
+                    if (fist)
+                    {
+                        h.NormalizedLandmarks[pip[i]] = basePt + Vector2.up * 0.04f;
+                        h.NormalizedLandmarks[tip[i]] = basePt + Vector2.up * 0.07f;
+                    }
+                    else
+                    {
+                        h.NormalizedLandmarks[pip[i]] = basePt + Vector2.down * (fingerScale * 0.55f);
+                        h.NormalizedLandmarks[tip[i]] = basePt + Vector2.down * fingerScale;
+                    }
+                }
+                h.NormalizedLandmarks[4] = h.NormalizedLandmarks[8] + (pinching ? new Vector3(0.01f, 0f, 0f) : new Vector3(-0.08f, 0.05f, 0f));
+            }
+
+            var f = new DualHandFrameData { TimestampSeconds = 0.00, ActiveCount = 2 };
+            FillHand(f.Hands[0], true, new Vector2(0.35f, 0.50f), true, false, false);
+            FillHand(f.Hands[1], true, new Vector2(0.65f, 0.50f), true, false, false);
+            eval.Evaluate(f);
+
+            f.TimestampSeconds = 0.06;
+            eval.Evaluate(f);
+
+            // Expand gap and tilt second hand -> scales up & rotates
+            f.TimestampSeconds = 0.12;
+            FillHand(f.Hands[0], true, new Vector2(0.30f, 0.50f), true, false, false);
+            FillHand(f.Hands[1], true, new Vector2(0.75f, 0.42f), true, false, false);
+            var dualOut = eval.Evaluate(f);
+            Assert.IsTrue(dualOut.DualPinching);
+            Assert.Greater(dualOut.DualScaleRatioDelta, 1.02f);
+
+            // Open palm hold >= 0.45s
+            var eval2 = new DualHandGestureEvaluator();
+            f = new DualHandFrameData { TimestampSeconds = 1.0, ActiveCount = 1 };
+            FillHand(f.Hands[0], true, new Vector2(0.5f, 0.5f), false, true, false);
+            f.Hands[1].IsTracked = false;
+            eval2.Evaluate(f);
+            f.TimestampSeconds = 1.55;
+            var palmOut = eval2.Evaluate(f);
+            Assert.IsTrue(palmOut.OpenPalmTriggered);
+
+            // Closed fist hold >= 0.55s
+            var eval3 = new DualHandGestureEvaluator();
+            f.TimestampSeconds = 2.0;
+            FillHand(f.Hands[0], true, new Vector2(0.5f, 0.5f), false, false, true);
+            eval3.Evaluate(f);
+            f.TimestampSeconds = 2.65;
+            var fistOut = eval3.Evaluate(f);
+            Assert.IsTrue(fistOut.ClosedFistTriggered);
+
+            // Fast horizontal swipe right
+            var eval4 = new DualHandGestureEvaluator();
+            f.TimestampSeconds = 3.00;
+            FillHand(f.Hands[0], true, new Vector2(0.30f, 0.5f), false, true, false);
+            eval4.Evaluate(f);
+            f.TimestampSeconds = 3.12;
+            FillHand(f.Hands[0], true, new Vector2(0.56f, 0.5f), false, true, false);
+            var swipeOut = eval4.Evaluate(f);
+            Assert.AreEqual(1, swipeOut.SwipeDirection);
+        }
+
+        [Test]
+        public void WorkspaceLayoutStore_SavesRestoresAndSmartArrangesOpenWindows()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "NexoraLayoutTest_" + Guid.NewGuid().ToString("N"));
+            var objects = new System.Collections.Generic.List<GameObject>();
+            var dict = new System.Collections.Generic.Dictionary<string, SpatialWindow>();
+            try
+            {
+                string[] ids = { "media", "notes", "calc" };
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    var go = new GameObject("W_" + ids[i], typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
+                    objects.Add(go);
+                    var w = go.AddComponent<SpatialWindow>();
+                    w.InitializeWindow(ids[i], ids[i], true, true, new Vector2(500, 400), 0.001f, new Vector3(i * 0.25f, 0.05f, 0f), Quaternion.identity, null, null, null, null);
+                    w.ApplySpatialScaleDelta(1.1f);
+                    dict[ids[i]] = w;
+                }
+
+                WorkspaceLayoutStore.SaveLayout(dict.Values, tempDir);
+                dict["media"].ResetTransformToDefault();
+                Assert.AreEqual(1.0f, dict["media"].UserScale, 1e-4f);
+
+                Assert.IsTrue(WorkspaceLayoutStore.TryLoadAndApply(dict, tempDir));
+                Assert.AreEqual(1.1f, dict["media"].UserScale, 1e-2f);
+
+                int arranged = WorkspaceLayoutStore.ApplySmartGridArrangement(dict.Values);
+                Assert.AreEqual(3, arranged);
+            }
+            finally
+            {
+                foreach (var g in objects) if (g != null) Object.DestroyImmediate(g);
                 if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
             }
         }

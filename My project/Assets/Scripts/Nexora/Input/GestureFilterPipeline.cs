@@ -155,4 +155,257 @@ namespace Nexora.Input
             _pinchConfirmed = false;
         }
     }
+
+    public struct DualHandGestureOutput
+    {
+        public bool HasPrimaryHand;
+        public bool HasDualHands;
+        public Vector2 SmoothedViewportPointer;
+        public bool IsPinching;
+        public bool PinchDown;
+        public bool PinchUp;
+        public bool DualPinching;
+        public float DualScaleRatioDelta;
+        public float DualRotationDeltaDeg;
+        public bool OpenPalmTriggered;
+        public bool ClosedFistTriggered;
+        public int SwipeDirection; // -1 = Left, +1 = Right, 0 = None
+        public RecognizedHandPose ActivePose;
+        public float LastPrimaryPinchRatio;
+    }
+
+    /// <summary>
+    /// Full dual-hand 21-landmark gesture recognizer with hysteresis, One-Euro pointer smoothing,
+    /// accidental-activation dwell guards, and sensitivity scaling.
+    /// </summary>
+    public sealed class DualHandGestureEvaluator
+    {
+        private readonly OneEuroScalarFilter _ptrX = new OneEuroScalarFilter();
+        private readonly OneEuroScalarFilter _ptrY = new OneEuroScalarFilter();
+
+        private float _pinchCloseRatio = 0.28f;
+        private float _pinchReleaseRatio = 0.41f;
+        private float _sensitivity = 1.15f;
+
+        private bool _pinchRaw;
+        private bool _pinchConfirmed;
+        private double _pinchStartTime;
+        private Vector2 _pinchAnchorPtr;
+
+        private bool _dualPinchActive;
+        private float _prevDualDist;
+        private float _prevDualAngleDeg;
+
+        private double _palmHoldStart = -1.0;
+        private bool _palmFired;
+        private double _fistHoldStart = -1.0;
+        private bool _fistFired;
+
+        private Vector2 _prevSwipeAnchor;
+        private double _prevSwipeTime = -1.0;
+        private double _lastSwipeTriggered = -10.0;
+
+        public void SetCalibration(float pinchCloseRatio, float sensitivity)
+        {
+            _pinchCloseRatio = Mathf.Clamp(pinchCloseRatio, 0.16f, 0.44f);
+            _pinchReleaseRatio = Mathf.Clamp(_pinchCloseRatio + 0.13f, 0.28f, 0.60f);
+            _sensitivity = Mathf.Clamp(sensitivity, 0.60f, 1.85f);
+        }
+
+        public DualHandGestureOutput Evaluate(DualHandFrameData frame)
+        {
+            var output = new DualHandGestureOutput { DualScaleRatioDelta = 1.0f };
+            if (frame == null || frame.ActiveCount == 0)
+            {
+                if (_pinchConfirmed) output.PinchUp = true;
+                ResetState();
+                return output;
+            }
+
+            SingleHandLandmarks h0 = frame.Hands[0].IsTracked ? frame.Hands[0] : frame.Hands[1];
+            SingleHandLandmarks h1 = (frame.Hands[0].IsTracked && frame.Hands[1].IsTracked) ? frame.Hands[1] : null;
+            if (h0 == null || !h0.IsTracked)
+            {
+                if (_pinchConfirmed) output.PinchUp = true;
+                ResetState();
+                return output;
+            }
+
+            double t = frame.TimestampSeconds;
+            output.HasPrimaryHand = true;
+
+            // 1. Index finger pointing virtual cursor with adjustable sensitivity around viewport center
+            Vector3 tip = h0.IndexTipNorm;
+            float rawVx = Mathf.Clamp01(0.5f + (tip.x - 0.5f) * _sensitivity);
+            float rawVy = Mathf.Clamp01(0.5f + ((1f - tip.y) - 0.5f) * _sensitivity);
+            Vector2 smoothedPtr = new Vector2(_ptrX.Update(rawVx, t), _ptrY.Update(rawVy, t));
+            output.SmoothedViewportPointer = smoothedPtr;
+
+            // 2. Evaluate closed fist before pinch so curling all fingers into a fist never fires accidental clicks
+            bool fist = h0.IsClosedFist();
+            float ratio0 = h0.ComputeNormalizedPinchRatio();
+            output.LastPrimaryPinchRatio = ratio0;
+            bool nextPinch0 = !fist && ratio0 < (_pinchRaw ? _pinchReleaseRatio : _pinchCloseRatio);
+            if (nextPinch0 && !_pinchRaw)
+            {
+                _pinchStartTime = t;
+                _pinchAnchorPtr = smoothedPtr;
+                _pinchConfirmed = false;
+            }
+            else if (nextPinch0 && _pinchRaw && !_pinchConfirmed)
+            {
+                if (t - _pinchStartTime >= 0.04 && Vector2.Distance(smoothedPtr, _pinchAnchorPtr) < 0.08f)
+                {
+                    _pinchConfirmed = true;
+                    output.PinchDown = true;
+                }
+            }
+            else if (!nextPinch0 && _pinchRaw)
+            {
+                output.PinchUp = _pinchConfirmed;
+                _pinchConfirmed = false;
+            }
+            _pinchRaw = nextPinch0;
+            output.IsPinching = _pinchConfirmed;
+
+            // 3. Dual-hand pinch resize + two-handed rotation
+            if (h1 != null && h1.IsTracked)
+            {
+                output.HasDualHands = true;
+                bool pinch1 = h1.ComputeNormalizedPinchRatio() < _pinchReleaseRatio;
+                if ((_pinchConfirmed || nextPinch0) && pinch1)
+                {
+                    Vector2 pA = new Vector2(h0.IndexTipNorm.x, 1f - h0.IndexTipNorm.y);
+                    Vector2 pB = new Vector2(h1.IndexTipNorm.x, 1f - h1.IndexTipNorm.y);
+                    float dist = Vector2.Distance(pA, pB);
+                    float ang = Mathf.Atan2(pB.y - pA.y, pB.x - pA.x) * Mathf.Rad2Deg;
+
+                    if (!_dualPinchActive)
+                    {
+                        _dualPinchActive = true;
+                        _prevDualDist = Mathf.Max(0.05f, dist);
+                        _prevDualAngleDeg = ang;
+                    }
+                    else if (dist > 0.05f && _prevDualDist > 0.05f)
+                    {
+                        float ratioScale = dist / _prevDualDist;
+                        if (Mathf.Abs(ratioScale - 1f) > 0.008f)
+                            output.DualScaleRatioDelta = Mathf.Clamp(ratioScale, 0.85f, 1.15f);
+
+                        float rotDelta = Mathf.DeltaAngle(_prevDualAngleDeg, ang);
+                        if (Mathf.Abs(rotDelta) > 0.75f)
+                            output.DualRotationDeltaDeg = Mathf.Clamp(-rotDelta * 0.75f, -15f, 15f);
+
+                        _prevDualDist = dist;
+                        _prevDualAngleDeg = ang;
+                    }
+                    output.DualPinching = true;
+                    output.ActivePose = RecognizedHandPose.Pinch;
+                    _palmHoldStart = -1.0;
+                    _fistHoldStart = -1.0;
+                    return output;
+                }
+            }
+            _dualPinchActive = false;
+
+            if (output.IsPinching)
+            {
+                output.ActivePose = RecognizedHandPose.Pinch;
+                _palmHoldStart = -1.0;
+                _fistHoldStart = -1.0;
+                return output;
+            }
+
+            // 4. Open palm hold (>= 0.45s) -> Open Launcher
+            int extended = h0.CountExtendedFingers();
+
+            if (extended >= 4 && !fist)
+            {
+                if (_palmHoldStart < 0.0)
+                {
+                    _palmHoldStart = t;
+                    _palmFired = false;
+                }
+                else if (!_palmFired && t - _palmHoldStart >= 0.45)
+                {
+                    _palmFired = true;
+                    output.OpenPalmTriggered = true;
+                }
+                output.ActivePose = RecognizedHandPose.OpenPalm;
+            }
+            else
+            {
+                _palmHoldStart = -1.0;
+                _palmFired = false;
+            }
+
+            // 5. Closed fist hold (>= 0.55s) -> Hide/Toggle Interface
+            if (fist)
+            {
+                if (_fistHoldStart < 0.0)
+                {
+                    _fistHoldStart = t;
+                    _fistFired = false;
+                }
+                else if (!_fistFired && t - _fistHoldStart >= 0.55)
+                {
+                    _fistFired = true;
+                    output.ClosedFistTriggered = true;
+                }
+                output.ActivePose = RecognizedHandPose.ClosedFist;
+            }
+            else
+            {
+                _fistHoldStart = -1.0;
+                _fistFired = false;
+            }
+
+            // 6. Swipe left / right -> Switch applications (when not gripping fist)
+            if (!fist)
+            {
+                Vector2 wristPtr = new Vector2(h0.WristNorm.x, 1f - h0.WristNorm.y);
+                if (_prevSwipeTime < 0.0 || t - _prevSwipeTime > 0.24)
+                {
+                    _prevSwipeAnchor = wristPtr;
+                    _prevSwipeTime = t;
+                }
+                else if (t - _prevSwipeTime >= 0.07 && t - _lastSwipeTriggered >= 0.85)
+                {
+                    Vector2 delta = wristPtr - _prevSwipeAnchor;
+                    float dt = (float)(t - _prevSwipeTime);
+                    float vx = delta.x / Mathf.Max(0.02f, dt);
+                    float vy = delta.y / Mathf.Max(0.02f, dt);
+
+                    if (Mathf.Abs(vx) > 0.95f && Mathf.Abs(delta.x) > 0.13f && Mathf.Abs(vy) < Mathf.Abs(vx) * 0.55f)
+                    {
+                        output.SwipeDirection = vx > 0f ? 1 : -1;
+                        output.ActivePose = output.SwipeDirection > 0 ? RecognizedHandPose.SwipeRight : RecognizedHandPose.SwipeLeft;
+                        _lastSwipeTriggered = t;
+                        _prevSwipeAnchor = wristPtr;
+                        _prevSwipeTime = t;
+                    }
+                }
+            }
+
+            if (output.ActivePose == RecognizedHandPose.None)
+            {
+                output.ActivePose = RecognizedHandPose.Pointing;
+            }
+            return output;
+        }
+
+        public void ResetState()
+        {
+            _ptrX.Reset();
+            _ptrY.Reset();
+            _pinchRaw = false;
+            _pinchConfirmed = false;
+            _dualPinchActive = false;
+            _palmHoldStart = -1.0;
+            _palmFired = false;
+            _fistHoldStart = -1.0;
+            _fistFired = false;
+            _prevSwipeTime = -1.0;
+        }
+    }
 }

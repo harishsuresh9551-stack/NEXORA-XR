@@ -3,27 +3,35 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using Nexora.Core;
+using Nexora.Input;
 using Nexora.UI;
 using Nexora.XR;
 
 namespace Nexora.Apps
 {
     /// <summary>
-    /// Persistent spatial Settings window controlling glass opacity, workspace scale,
-    /// target FPS, AR surface visualization, sound feedback, and workspace recenter/reset.
+    /// Persistent spatial Settings window controlling glass opacity, workspace scale & distance,
+    /// screen curvature, hand gesture calibration/sensitivity, snapping, layout persistence, and VR mode.
     /// </summary>
     public sealed class SettingsApp : MonoBehaviour
     {
         private TextMeshProUGUI _opacityVal;
         private TextMeshProUGUI _scaleVal;
         private TextMeshProUGUI _distanceVal;
+        private TextMeshProUGUI _curvatureVal;
+        private TextMeshProUGUI _sensitivityVal;
         private TextMeshProUGUI _fpsBtnLabel;
         private TextMeshProUGUI _planesBtnLabel;
         private TextMeshProUGUI _snapBtnLabel;
+        private TextMeshProUGUI _winSnapBtnLabel;
+        private TextMeshProUGUI _mirrorBtnLabel;
         private TextMeshProUGUI _soundBtnLabel;
+        private TextMeshProUGUI _calibBtnLabel;
 
         private bool _showPlanes;
         private bool _snapToSurface;
+        private bool _windowSnap;
+        private bool _mirrorHand;
         private bool _soundFx;
         private int _targetFps;
 
@@ -36,48 +44,60 @@ namespace Nexora.Apps
             Action<float> onScaleChanged,
             Action onRecenter,
             Action onResetSpace,
-            Action<float> onDistanceChanged = null)
+            Action<float> onDistanceChanged = null,
+            Action<float> onCurvatureChanged = null,
+            Action onSmartArrange = null,
+            Action onSaveLayout = null,
+            Action onToggleVrMode = null,
+            SpatialHandGestureRouter handRouter = null)
         {
             float initOpacity = NexoraTheme.DefaultGlassOpacity;
             float initScale = NexoraTheme.DefaultWorkspaceScale;
             float initDist = NexoraTheme.DefaultWorkspaceDistance;
+            float initCurve = NexoraTheme.DefaultCurvatureAmount;
+            float initSens = NexoraTheme.DefaultGestureSensitivity;
             _targetFps = NexoraTheme.DefaultTargetFps;
             _showPlanes = NexoraTheme.DefaultShowPlanes;
             _snapToSurface = NexoraTheme.DefaultSnapToSurface;
+            _windowSnap = NexoraTheme.DefaultWindowSnap;
+            _mirrorHand = NexoraTheme.DefaultMirrorHandX;
             _soundFx = NexoraTheme.DefaultSoundFx;
 
-            var stack = WindowChromeFactory.CreateUIObject("SettingsStack", contentRoot);
-            WindowChromeFactory.StretchFull(stack, new Vector2(6f, 6f), new Vector2(-6f, -6f));
-            var vlg = stack.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 6f;
-            vlg.padding = new RectOffset(4, 4, 4, 4);
+            var (_, scrollContent) = WindowChromeFactory.CreateGlassScrollView(contentRoot, sprites, "SettingsScroll");
+            var srRect = scrollContent.parent.parent.GetComponent<RectTransform>();
+            WindowChromeFactory.StretchFull(srRect.gameObject, new Vector2(4f, 4f), new Vector2(-4f, -4f));
+
+            var vlg = scrollContent.gameObject.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 7f;
+            vlg.padding = new RectOffset(6, 6, 6, 6);
             vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
+            vlg.childControlHeight = false;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            // Glass Opacity Slider
-            var opCard = CreateSliderRow(stack.transform, sprites, "Glass Translucency", $"{Mathf.RoundToInt(initOpacity * 100)}%", 0.40f, 0.95f, initOpacity, out _opacityVal, val =>
+            var csf = scrollContent.gameObject.AddComponent<ContentSizeFitter>();
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // Sliders
+            var opCard = CreateSliderRow(scrollContent, sprites, "Glass Translucency", $"{Mathf.RoundToInt(initOpacity * 100)}%", 0.40f, 0.95f, initOpacity, out _opacityVal, val =>
             {
                 PlayerPrefs.SetFloat(NexoraTheme.PrefGlassOpacity, val);
                 PlayerPrefs.Save();
                 if (_opacityVal != null) _opacityVal.text = $"{Mathf.RoundToInt(val * 100)}%";
                 onOpacityChanged?.Invoke(val);
             });
-            opCard.AddComponent<LayoutElement>().preferredHeight = 54f;
+            opCard.AddComponent<LayoutElement>().preferredHeight = 52f;
 
-            // Workspace Scale Slider
-            var scCard = CreateSliderRow(stack.transform, sprites, "Spatial Window Scale", $"{Mathf.RoundToInt(initScale * 100)}%", 0.70f, 1.35f, initScale, out _scaleVal, val =>
+            var scCard = CreateSliderRow(scrollContent, sprites, "Spatial Window Scale", $"{Mathf.RoundToInt(initScale * 100)}%", 0.70f, 1.35f, initScale, out _scaleVal, val =>
             {
                 PlayerPrefs.SetFloat(NexoraTheme.PrefWorkspaceScale, val);
                 PlayerPrefs.Save();
                 if (_scaleVal != null) _scaleVal.text = $"{Mathf.RoundToInt(val * 100)}%";
                 onScaleChanged?.Invoke(val);
             });
-            scCard.AddComponent<LayoutElement>().preferredHeight = 54f;
+            scCard.AddComponent<LayoutElement>().preferredHeight = 52f;
 
-            // Workspace Distance Slider (0.90m - 2.60m)
-            var distCard = CreateSliderRow(stack.transform, sprites, "Workspace Distance", $"{initDist:0.00} m", 0.90f, 2.60f, initDist, out _distanceVal, val =>
+            var distCard = CreateSliderRow(scrollContent, sprites, "Workspace Distance", $"{initDist:0.00} m", 0.90f, 2.60f, initDist, out _distanceVal, val =>
             {
                 PlayerPrefs.SetFloat(NexoraTheme.PrefWorkspaceDistance, val);
                 PlayerPrefs.Save();
@@ -85,19 +105,29 @@ namespace Nexora.Apps
                 arEnv?.SetWorkspaceDistance(val);
                 onDistanceChanged?.Invoke(val);
             });
-            distCard.AddComponent<LayoutElement>().preferredHeight = 54f;
+            distCard.AddComponent<LayoutElement>().preferredHeight = 52f;
+
+            var curveCard = CreateSliderRow(scrollContent, sprites, "Media Screen Curvature", $"{Mathf.RoundToInt(initCurve * 100)}%", 0f, 2.0f, initCurve, out _curvatureVal, val =>
+            {
+                PlayerPrefs.SetFloat(NexoraTheme.PrefCurvatureAmount, val);
+                PlayerPrefs.Save();
+                if (_curvatureVal != null) _curvatureVal.text = $"{Mathf.RoundToInt(val * 100)}%";
+                onCurvatureChanged?.Invoke(val);
+            });
+            curveCard.AddComponent<LayoutElement>().preferredHeight = 52f;
+
+            var sensCard = CreateSliderRow(scrollContent, sprites, "Hand Gesture Sensitivity", $"{initSens:0.00}x", 0.65f, 1.80f, initSens, out _sensitivityVal, val =>
+            {
+                PlayerPrefs.SetFloat(NexoraTheme.PrefGestureSensitivity, val);
+                PlayerPrefs.Save();
+                if (_sensitivityVal != null) _sensitivityVal.text = $"{val:0.00}x";
+                handRouter?.RefreshCalibration();
+            });
+            sensCard.AddComponent<LayoutElement>().preferredHeight = 52f;
 
             // Toggles Row 1
-            var toggleRow1 = WindowChromeFactory.CreateUIObject("ToggleRow1", stack.transform);
-            toggleRow1.AddComponent<LayoutElement>().preferredHeight = 38f;
-            var h1 = toggleRow1.AddComponent<HorizontalLayoutGroup>();
-            h1.spacing = 8f;
-            h1.childControlWidth = true;
-            h1.childControlHeight = true;
-            h1.childForceExpandWidth = true;
-            h1.childForceExpandHeight = true;
-
-            var fpsBtn = WindowChromeFactory.CreateGlassButton(toggleRow1.transform, sprites, audio, "FpsBtn", $"Target: {_targetFps} FPS", NexoraTheme.ButtonNormal, 14, () =>
+            var toggleRow1 = CreateActionRow(scrollContent, "ToggleRow1", 38f);
+            var fpsBtn = WindowChromeFactory.CreateGlassButton(toggleRow1.transform, sprites, audio, "FpsBtn", $"Target: {_targetFps} FPS", NexoraTheme.ButtonNormal, 13, () =>
             {
                 _targetFps = _targetFps >= 60 ? 30 : 60;
                 Application.targetFrameRate = _targetFps;
@@ -107,7 +137,7 @@ namespace Nexora.Apps
             });
             _fpsBtnLabel = fpsBtn.GetComponentInChildren<TextMeshProUGUI>();
 
-            var planesBtn = WindowChromeFactory.CreateGlassButton(toggleRow1.transform, sprites, audio, "PlanesBtn", $"AR Planes: {(_showPlanes ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 14, () =>
+            var planesBtn = WindowChromeFactory.CreateGlassButton(toggleRow1.transform, sprites, audio, "PlanesBtn", $"AR Planes: {(_showPlanes ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 13, () =>
             {
                 _showPlanes = !_showPlanes;
                 PlayerPrefs.SetInt(NexoraTheme.PrefShowPlanes, _showPlanes ? 1 : 0);
@@ -118,16 +148,8 @@ namespace Nexora.Apps
             _planesBtnLabel = planesBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             // Toggles Row 2
-            var toggleRow2 = WindowChromeFactory.CreateUIObject("ToggleRow2", stack.transform);
-            toggleRow2.AddComponent<LayoutElement>().preferredHeight = 38f;
-            var h2 = toggleRow2.AddComponent<HorizontalLayoutGroup>();
-            h2.spacing = 8f;
-            h2.childControlWidth = true;
-            h2.childControlHeight = true;
-            h2.childForceExpandWidth = true;
-            h2.childForceExpandHeight = true;
-
-            var snapBtn = WindowChromeFactory.CreateGlassButton(toggleRow2.transform, sprites, audio, "SnapBtn", $"Surface Snap: {(_snapToSurface ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 14, () =>
+            var toggleRow2 = CreateActionRow(scrollContent, "ToggleRow2", 38f);
+            var snapBtn = WindowChromeFactory.CreateGlassButton(toggleRow2.transform, sprites, audio, "SnapBtn", $"Surface Snap: {(_snapToSurface ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 13, () =>
             {
                 _snapToSurface = !_snapToSurface;
                 PlayerPrefs.SetInt(NexoraTheme.PrefSnapToSurface, _snapToSurface ? 1 : 0);
@@ -137,7 +159,27 @@ namespace Nexora.Apps
             });
             _snapBtnLabel = snapBtn.GetComponentInChildren<TextMeshProUGUI>();
 
-            var soundBtn = WindowChromeFactory.CreateGlassButton(toggleRow2.transform, sprites, audio, "SoundBtn", $"UI Audio: {(_soundFx ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 14, () =>
+            var winSnapBtn = WindowChromeFactory.CreateGlassButton(toggleRow2.transform, sprites, audio, "WinSnapBtn", $"Window Snap: {(_windowSnap ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 13, () =>
+            {
+                _windowSnap = !_windowSnap;
+                PlayerPrefs.SetInt(NexoraTheme.PrefWindowSnap, _windowSnap ? 1 : 0);
+                PlayerPrefs.Save();
+                if (_winSnapBtnLabel != null) _winSnapBtnLabel.text = $"Window Snap: {(_windowSnap ? "ON" : "OFF")}";
+            });
+            _winSnapBtnLabel = winSnapBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            // Toggles Row 3
+            var toggleRow3 = CreateActionRow(scrollContent, "ToggleRow3", 38f);
+            var mirBtn = WindowChromeFactory.CreateGlassButton(toggleRow3.transform, sprites, audio, "MirrorHandBtn", $"Mirror Hand X: {(_mirrorHand ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 13, () =>
+            {
+                _mirrorHand = !_mirrorHand;
+                PlayerPrefs.SetInt(NexoraTheme.PrefMirrorHandX, _mirrorHand ? 1 : 0);
+                PlayerPrefs.Save();
+                if (_mirrorBtnLabel != null) _mirrorBtnLabel.text = $"Mirror Hand X: {(_mirrorHand ? "ON" : "OFF")}";
+            });
+            _mirrorBtnLabel = mirBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            var soundBtn = WindowChromeFactory.CreateGlassButton(toggleRow3.transform, sprites, audio, "SoundBtn", $"UI Audio: {(_soundFx ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 13, () =>
             {
                 _soundFx = !_soundFx;
                 if (audio != null) audio.SoundEnabled = _soundFx;
@@ -147,18 +189,44 @@ namespace Nexora.Apps
             });
             _soundBtnLabel = soundBtn.GetComponentInChildren<TextMeshProUGUI>();
 
-            // Workspace Actions Row
-            var actRow = WindowChromeFactory.CreateUIObject("SpaceRow", stack.transform);
-            actRow.AddComponent<LayoutElement>().preferredHeight = 40f;
-            var h3 = actRow.AddComponent<HorizontalLayoutGroup>();
-            h3.spacing = 8f;
-            h3.childControlWidth = true;
-            h3.childControlHeight = true;
-            h3.childForceExpandWidth = true;
-            h3.childForceExpandHeight = true;
+            // Calibration & Layout Persistence Row
+            var calRow = CreateActionRow(scrollContent, "CalLayoutRow", 40f);
+            var calBtn = WindowChromeFactory.CreateGlassButton(calRow.transform, sprites, audio, "CalibrateHandBtn", "Calibrate Pinch", new Color(0.14f, 0.34f, 0.56f, 0.90f), 13, () =>
+            {
+                if (handRouter != null && handRouter.CalibrateNeutralPinch(out float thr))
+                {
+                    if (_calibBtnLabel != null) _calibBtnLabel.text = $"Calibrated ({thr:0.00})";
+                }
+                else
+                {
+                    PlayerPrefs.SetFloat(NexoraTheme.PrefPinchThreshold, 0.28f);
+                    PlayerPrefs.Save();
+                    handRouter?.RefreshCalibration();
+                    if (_calibBtnLabel != null) _calibBtnLabel.text = "Default 0.28";
+                }
+            });
+            _calibBtnLabel = calBtn.GetComponentInChildren<TextMeshProUGUI>();
+            WindowChromeFactory.CreateGlassButton(calRow.transform, sprites, audio, "ArrangeGridBtn", "Smart Arrange", NexoraTheme.ButtonNormal, 13, () => onSmartArrange?.Invoke());
+            WindowChromeFactory.CreateGlassButton(calRow.transform, sprites, audio, "SaveLayoutBtn", "Save Layout", NexoraTheme.ButtonNormal, 13, () => onSaveLayout?.Invoke());
 
-            WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "RecenterBtn", "Recenter View", new Color(0.16f, 0.56f, 0.78f, 0.90f), 15, () => onRecenter?.Invoke());
-            WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "ResetBtn", "Reset Spatial Layout", new Color(0.45f, 0.24f, 0.58f, 0.88f), 15, () => onResetSpace?.Invoke());
+            // Mode & Workspace Actions Row
+            var actRow = CreateActionRow(scrollContent, "SpaceRow", 42f);
+            WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "RecenterBtn", "Recenter", new Color(0.16f, 0.56f, 0.78f, 0.90f), 13, () => onRecenter?.Invoke());
+            WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "VrModeBtn", "SBS VR (Exp)", new Color(0.28f, 0.38f, 0.68f, 0.92f), 13, () => onToggleVrMode?.Invoke());
+            WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "ResetBtn", "Reset Layout", new Color(0.45f, 0.24f, 0.58f, 0.88f), 13, () => onResetSpace?.Invoke());
+        }
+
+        private static GameObject CreateActionRow(Transform parent, string name, float height)
+        {
+            var row = WindowChromeFactory.CreateUIObject(name, parent);
+            row.AddComponent<LayoutElement>().preferredHeight = height;
+            var h = row.AddComponent<HorizontalLayoutGroup>();
+            h.spacing = 8f;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            h.childForceExpandWidth = true;
+            h.childForceExpandHeight = true;
+            return row;
         }
 
         private static GameObject CreateSliderRow(

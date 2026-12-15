@@ -55,6 +55,15 @@ namespace Nexora.Apps
 
         public bool HasLoadedClips => _playlist.Count > 0;
         public string ActiveTrackName => _playlist.Count > 0 ? _playlist[_currentIndex].title : "None";
+        public Texture OutputTexture => _videoSurface != null ? _videoSurface.texture : _renderTexture;
+
+        public void SetCurvature(float multiplier)
+        {
+            foreach (var curve in GetComponentsInChildren<CurvedPanelEffect>(true))
+            {
+                curve.SetCurvatureMultiplier(multiplier);
+            }
+        }
 
         public void SetBundledClips(IEnumerable<VideoClip> clips)
         {

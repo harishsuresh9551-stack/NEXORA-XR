@@ -192,7 +192,13 @@ namespace Nexora.Apps
                 string battery = SystemInfo.batteryLevel >= 0f ? $"{Mathf.RoundToInt(SystemInfo.batteryLevel * 100f)}%" : "N/A";
                 string inputName = _handRouter != null ? _handRouter.ActiveProviderName : "Touchscreen Direct";
                 long cpuFrames = _cpuBridge != null ? _cpuBridge.CpuFramesSampled : 0;
-                _hardwareText.text = $"Input: {inputName} · CPU Cam: {cpuFrames}\n{SystemInfo.graphicsDeviceType} · {Screen.width}x{Screen.height} · Bat: {battery}";
+                float bridgeFps = _cpuBridge != null ? _cpuBridge.MeasuredBridgeFps : 0f;
+                int hands = _handRouter != null ? _handRouter.DetectedHandCount : 0;
+                float inferMs = _handRouter != null ? _handRouter.InferenceLatencyMs : 0f;
+                string pose = _handRouter != null ? _handRouter.LastRecognizedPose.ToString() : "None";
+                _hardwareText.text = hands > 0
+                    ? $"Hand: {hands} ({pose}) · Infer: {inferMs:0.0}ms · Cam: {bridgeFps:0}Hz\n{SystemInfo.graphicsDeviceType} · {Screen.width}x{Screen.height} · Bat: {battery}"
+                    : $"Input: {inputName} · Cam: {cpuFrames} ({bridgeFps:0}Hz)\n{SystemInfo.graphicsDeviceType} · {Screen.width}x{Screen.height} · Bat: {battery}";
             }
         }
 

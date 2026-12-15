@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.XR.ARFoundation;
 using Nexora.Apps;
+using Nexora.Input;
 using Nexora.Spatial;
 using Nexora.UI;
 using Nexora.XR;
@@ -162,6 +163,43 @@ namespace Nexora.Tests.PlayMode
             yield return null;
             controller.SetHudVisible(true);
             yield return null;
+
+            // Exercise Smart Grid arrangement, app cycling, simulated MediaPipe hand tracking, and Experimental SBS VR mode
+            int arrangedCount = controller.ArrangeSmartGrid();
+            Assert.GreaterOrEqual(arrangedCount, 3);
+            controller.CycleActiveApplication(1);
+            yield return null;
+
+            var tracker = Object.FindAnyObjectByType<MediaPipeAndroidHandTracker>(FindObjectsInactive.Include);
+            var handRouter = Object.FindAnyObjectByType<SpatialHandGestureRouter>(FindObjectsInactive.Include);
+            Assert.IsNotNull(tracker);
+            Assert.IsNotNull(handRouter);
+            var simFrame = new DualHandFrameData { TimestampSeconds = Time.unscaledTimeAsDouble, InferenceLatencyMs = 11.4f, ActiveCount = 1 };
+            simFrame.Hands[0].IsTracked = true;
+            simFrame.Hands[0].Chirality = HandChirality.Right;
+            simFrame.Hands[0].Confidence = 0.96f;
+            for (int lm = 0; lm < SingleHandLandmarks.LandmarkCount; lm++) simFrame.Hands[0].NormalizedLandmarks[lm] = new Vector3(0.5f, 0.5f, 0f);
+            simFrame.Hands[0].NormalizedLandmarks[4] = new Vector3(0.45f, 0.52f, 0f);
+            simFrame.Hands[0].NormalizedLandmarks[8] = new Vector3(0.54f, 0.44f, 0f);
+            tracker.InjectSimulatedFrame(simFrame);
+            yield return null;
+            Assert.IsTrue(handRouter.IsHandTrackingActive);
+            Assert.AreEqual(1, handRouter.DetectedHandCount);
+            tracker.ClearSimulation();
+            yield return null;
+
+            var vr = Object.FindAnyObjectByType<ExperimentalImmersiveVrController>(FindObjectsInactive.Include);
+            Assert.IsNotNull(vr);
+            vr.SetVrActive(true);
+            vr.SetIpdMillimeters(65f);
+            vr.SetDistortionK1(0.26f);
+            vr.CycleDomeMode();
+            yield return null;
+            Assert.IsTrue(vr.IsVrActive);
+            Assert.IsFalse(cam.enabled, "Monocular AR camera must disable inside Experimental Stereoscopic VR Mode.");
+            vr.SetVrActive(false);
+            yield return null;
+            Assert.IsTrue(cam.enabled, "AR camera must re-enable when exiting VR back to handheld AR.");
 
             controller.ResetSpatialWorkspace();
             yield return null;

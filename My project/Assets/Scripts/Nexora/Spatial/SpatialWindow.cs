@@ -73,9 +73,12 @@ namespace Nexora.Spatial
         public bool IsOpen => _state == SpatialWindowState.Open;
         public SpatialWindowState State => _state;
         public float UserScale => _userScale;
+        public Vector3 TargetLocalPos => _targetLocalPos;
+        public Quaternion TargetLocalRot => _targetLocalRot;
 
         public event Action<SpatialWindow, SpatialWindowState> StateChanged;
         public event Action<SpatialWindow> Focused;
+        public event Action<SpatialWindow> DragEnded;
 
         public void InitializeWindow(
             string id,
@@ -336,6 +339,21 @@ namespace Nexora.Spatial
             ShowBadge($"Depth {1.45f + candidate.z:0.00}m");
         }
 
+        public void SetPoseDirect(Vector3 localPos, Quaternion localRot, float userScale, SpatialWindowState state, string badge = null)
+        {
+            _targetLocalPos = localPos;
+            _targetLocalRot = localRot;
+            _userScale = Mathf.Clamp(userScale, minScale, maxScale);
+            if (_state != state)
+            {
+                _state = state;
+                _targetAnimScale = _state == SpatialWindowState.Open ? 1f : 0.72f;
+                _targetAlpha = _state == SpatialWindowState.Open ? 1f : 0f;
+                StateChanged?.Invoke(this, _state);
+            }
+            if (!string.IsNullOrEmpty(badge)) ShowBadge(badge);
+        }
+
         public void BeginSpatialDrag(Ray pointerRay, SpatialInteractionKind kind)
         {
             _isDragging = true;
@@ -418,6 +436,7 @@ namespace Nexora.Spatial
         {
             _isDragging = false;
             RefreshBorderColor();
+            DragEnded?.Invoke(this);
         }
 
         private void ShowBadge(string msg)

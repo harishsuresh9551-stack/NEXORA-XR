@@ -20,8 +20,8 @@ All core runtime C# systems live inside the `Nexora.Runtime` assembly ([My proje
 | Layer | Scripts | Responsibilities |
 |---|---|---|
 | **Core & Visuals** | `NexoraTheme.cs`, `ProceduralGlassSprites.cs`, `NexoraAudioSynth.cs` | Color/spacing tokens, procedural SDF 9-slice rounded glass panels, specular rims, soft shadows, and procedural UI/timer chimes |
-| **XR Environment** | `NexoraAREnvironment.cs`, `ARPlaneVisualizerLite.cs` | Fullscreen rear-camera passthrough, Android runtime camera permission request, 6DoF ARCore tracking & recovery, horizontal/vertical plane detection, live 3D surface placement reticle, world-space anchors (`TryAddAnchorAsync` / `AttachAnchor`), and unsupported-device fallback |
-| **Spatial & Hand Input** | `ISpatialInteractable.cs`, `SpatialWindow.cs`, `CurvedPanelEffect.cs`, `SpatialGestureController.cs`, `ISpatialHandTracker.cs`, `GestureFilterPipeline.cs`, `SpatialHandGestureRouter.cs`, `ArCameraCpuFrameProvider.cs` | Cylindrical 3D curved media screen, spherical window drag, two-finger pinch-to-zoom (`0.55x–1.85x`), `D-/D+` depth adjust, twist/button rotation, focus sorting, spring animations, One-Euro jitter filter, palm-normalized pinch hysteresis, accidental-input suppression, and ARCore CPU frame bridge yielding cleanly to touchscreen primary input |
+| **XR & Experimental VR** | `NexoraAREnvironment.cs`, `ARPlaneVisualizerLite.cs`, `ExperimentalImmersiveVrController.cs`, `NexoraVrLensDistortion.shader` | Fullscreen rear-camera passthrough, Android runtime camera permission, 6DoF ARCore tracking & recovery, H/V plane detection, live reticle, world anchors, unsupported fallback, and optional **Stereoscopic SBS VR Mode** (dual eye cameras, AttitudeSensor gyro head tracking, barrel lens K1/IPD controls, 360° nebula & 360° video sphere without duplicating monocular camera feed) |
+| **MediaPipe & Spatial Input** | `ISpatialInteractable.cs`, `SpatialWindow.cs`, `CurvedPanelEffect.cs`, `WorkspaceLayoutStore.cs`, `SpatialGestureController.cs`, `ISpatialHandTracker.cs`, `GestureFilterPipeline.cs`, `MediaPipeAndroidHandTracker.cs`, `SpatialHandGestureRouter.cs`, `ArCameraCpuFrameProvider.cs`, `NexoraHandLandmarkerBridge.java` | Android `com.google.mediapipe:tasks-vision:0.10.26.1` (`HandLandmarker` 2-hand × 21-landmark async runner over ARCore `XRCpuImage` RGBA frames), virtual air cursor, pinch select/drag, dual-hand pinch scale/rotate, palm/fist/swipe gestures, calibration, window snapping, smart grid arrangement, JSON layout persistence, and touchscreen fallback |
 | **UI & Workspace** | `WindowChromeFactory.cs`, `NexoraWorkspaceController.cs` | Curved spatial cockpit assembly, top minimal branding bar, window chrome controls (`D-`, `D+`, `R`, `S-`, `+`, `-`, `X`), Cinema mode, Recenter, Reset Workspace, reusable ScrollViews, and collapsible Hide/Restore HUD overlay |
 | **Applications** | `MediaPlayerApp.cs`, `GalleryApp.cs`, `DocumentReaderApp.cs`, `WhiteboardApp.cs`, `ModelViewerApp.cs`, `LauncherController.cs`, `DiagnosticsApp.cs`, `CurvedDockController.cs`, `NotesApp.cs`, `CalculatorApp.cs`, `ClockApp.cs`, `SettingsApp.cs` | Curved Media Player (`VideoPlayer` + `RenderTexture` + interactive `Files` local storage drawer + Cinema expand), Image Gallery (`Pictures/DCIM` + whiteboard snapshot viewer), PDF & Doc Reader (`android.graphics.pdf.PdfRenderer` + bundled manuals), Spatial Whiteboard (interpolated brush/glow/eraser + undo + PNG export), Interactive 3D Model Viewer (orbit stage + Spawn in AR room), Scrollable App Launcher, real FPS/AR/Input Diagnostics, 11-pod Curved Dock, JSON Notes, scientific Calculator, Clock/Stopwatch/Timer + persistent Calendar (`nexora_events.json`), and `PlayerPrefs` Settings (`Translucency`, `Scale`, `Workspace Distance 0.90m–2.60m`) |
 
@@ -34,11 +34,16 @@ Automated Unity Editor tooling lives under [My project/Assets/Editor/](My%20proj
 
 ## Controls
 
-- **Tap controls / dock / launcher icons:** Launch, focus, minimize, or interact with any app window (`GraphicRaycaster` + `InputSystemUIInputModule`).
-- **Drag top bar or bottom grab pill:** Move windows freely around your spatial arc.
-- **Two-finger pinch & twist:** Scale (`55%–185%`) or rotate any spatial window.
-- **Window chrome buttons:** `D-` / `D+` (push/pull viewing depth), `R` (rotate), `S-` / `+` (scale), `-` (minimize to dock), `X` (close).
-- **Bottom Curved Dock:** Quick toggle for all 9 spatial apps (`Media`, `Gallery`, `Docs`, `Notes`, `Board`, `3D`, `Calc`, `Clock`, `Settings`), **Recenter**, and **Hide UI** (with a subtle bottom restore pill).
+- **Hand Gestures (Android MediaPipe 2-Hand / 21-Landmark):**
+  - **Index finger:** Virtual air cursor.
+  - **Thumb + Index pinch / move:** Click UI buttons or drag spatial windows (`Window Snap` aligns shelves/siblings on release).
+  - **Two-handed pinch / rotation:** Scale or rotate the focused spatial window.
+  - **Open palm hold (0.45s):** Open App Launcher.
+  - **Closed fist hold (0.55s):** Hide / toggle interface HUD.
+  - **Swipe Left / Right:** Cycle open/docked spatial applications.
+- **Touchscreen Fallback (Always Prioritized):** Single-finger drag/tap, two-finger pinch & twist, and Editor mouse look/scroll.
+- **Window chrome & Workspace Controls:** `D-` / `D+` (viewing depth), `R` (rotate), `S-` / `+` (scale), `-` (minimize), `X` (close), plus **Smart Arrange Grid**, **Save Layout** (`nexora_workspace_layout.json`), and **Experimental SBS VR Mode** (`IPD`, `Lens K1`, `360 Dome`, `Recenter`).
+- **Bottom Curved Dock:** Quick toggle for all 9 spatial apps (`Media`, `Gallery`, `Docs`, `Notes`, `Board`, `3D`, `Calc`, `Clock`, `Settings`), **Recenter**, and **Hide UI**.
 
 ---
 
@@ -77,5 +82,5 @@ adb install -r Builds/Android/NEXORA-XR-alpha.apk
 
 ## Validation Status
 
-- **Editor EditMode & PlayMode Validation:** Verified automated tests pass (`NexoraEditModeTests` and `NexoraPlayModeTests`), confirming scene assembly, URP/XR configuration, calculator evaluation, notes & calendar persistence, One-Euro pinch hysteresis filtering, all 11 spatial windows (Media Files drawer, Gallery, Docs, Whiteboard, 3D Model Viewer, Clock Calendar, Settings, Calculator, Notes, Launcher, Diagnostics), Cinema mode, and Android APK packaging (`package=com.harishsaikrishnan.nexoraxr`, `arm64-v8a`, `CAMERA` permission, `com.google.ar.core`).
-- **Physical Smartphone Testing:** Live rear-camera passthrough rendering, physical 6DoF plane/anchor drift stability, Android `PdfRenderer` & scoped-storage file browsing, multi-touch pinch feel, and unsupported-device behavior require running the APK on a physical Android phone.
+- **Editor EditMode & PlayMode Validation:** Verified automated tests pass (`NexoraEditModeTests` `9/9` and `NexoraPlayModeTests` `1/1`), confirming scene assembly, URP/XR configuration, calculator evaluation, notes & calendar persistence, single- and dual-hand 21-landmark gesture states (pinch hysteresis, dual-hand scale/rotation, palm/fist holds, horizontal swipe), layout persistence/snapping/smart grid, all 11 spatial windows, Experimental SBS VR toggle cleanly disabling monocular AR camera feed, and Android APK packaging with bundled MediaPipe `tasks-vision:0.10.26.1` + `hand_landmarker.task`.
+- **Physical Smartphone Testing:** Live rear-camera passthrough rendering, real-world MediaPipe hand landmark inference throughput & lighting sensitivity on ARM64, gyroscope IMU VR head tracking, physical 6DoF plane/anchor drift, Android `PdfRenderer` & scoped-storage file browsing, multi-touch feel, and unsupported-device behavior require running the APK on a physical Android phone.

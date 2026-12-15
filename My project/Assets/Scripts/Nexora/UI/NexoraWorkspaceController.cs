@@ -22,10 +22,14 @@ namespace Nexora.UI
         [SerializeField] private SpatialGestureController gestureController;
         [SerializeField] private SpatialHandGestureRouter handRouter;
         [SerializeField] private ArCameraCpuFrameProvider cpuBridge;
+        [SerializeField] private MediaPipeAndroidHandTracker handTracker;
+        [SerializeField] private ExperimentalImmersiveVrController vrController;
         [SerializeField] private Transform spatialHub;
         [SerializeField] private List<VideoClip> bundledMediaClips = new List<VideoClip>();
 
         private readonly Dictionary<string, SpatialWindow> _windows = new Dictionary<string, SpatialWindow>();
+        private static readonly string[] AppCycleOrder = { "media", "gallery", "docs", "notes", "whiteboard", "models", "calc", "clock", "settings" };
+        private int _appCycleIndex;
         private ProceduralGlassSprites _sprites;
         private NexoraAudioSynth _audio;
         private LauncherController _launcher;
@@ -61,11 +65,17 @@ namespace Nexora.UI
             if (gestureController == null) gestureController = FindAnyObjectByType<SpatialGestureController>();
             if (handRouter == null) handRouter = FindAnyObjectByType<SpatialHandGestureRouter>() ?? gameObject.AddComponent<SpatialHandGestureRouter>();
             if (cpuBridge == null) cpuBridge = FindAnyObjectByType<ArCameraCpuFrameProvider>() ?? gameObject.AddComponent<ArCameraCpuFrameProvider>();
+            if (handTracker == null) handTracker = FindAnyObjectByType<MediaPipeAndroidHandTracker>() ?? gameObject.AddComponent<MediaPipeAndroidHandTracker>();
+            if (vrController == null) vrController = FindAnyObjectByType<ExperimentalImmersiveVrController>() ?? gameObject.AddComponent<ExperimentalImmersiveVrController>();
             if (spatialHub == null)
             {
                 var hubGo = new GameObject("SpatialWorkspaceHub");
                 spatialHub = hubGo.transform;
             }
+
+            handTracker.BindFrameProvider(cpuBridge);
+            handRouter.RegisterProvider(handTracker);
+            handRouter.BindWorkspace(this);
 
             BuildSpatialWorkspace();
         }
@@ -97,13 +107,45 @@ namespace Nexora.UI
             SpatialGestureController gestures,
             Transform hub,
             SpatialHandGestureRouter handGestureRouter = null,
-            ArCameraCpuFrameProvider cameraCpuBridge = null)
+            ArCameraCpuFrameProvider cameraCpuBridge = null,
+            MediaPipeAndroidHandTracker mediaPipeTracker = null,
+            ExperimentalImmersiveVrController experimentalVr = null)
         {
             arEnvironment = env;
             gestureController = gestures;
             spatialHub = hub;
             if (handGestureRouter != null) handRouter = handGestureRouter;
             if (cameraCpuBridge != null) cpuBridge = cameraCpuBridge;
+            if (mediaPipeTracker != null) handTracker = mediaPipeTracker;
+            if (experimentalVr != null) vrController = experimentalVr;
+        }
+
+        public void CycleActiveApplication(int direction)
+        {
+            if (AppCycleOrder.Length == 0) return;
+            string prevId = AppCycleOrder[_appCycleIndex];
+            if (prevId != "media" && _windows.TryGetValue(prevId, out var prevWin) && prevWin.IsOpen)
+            {
+                prevWin.MinimizeWindow();
+            }
+            int step = direction >= 0 ? 1 : -1;
+            _appCycleIndex = (_appCycleIndex + step + AppCycleOrder.Length) % AppCycleOrder.Length;
+            FocusOrOpenWindow(AppCycleOrder[_appCycleIndex]);
+        }
+
+        public int ArrangeSmartGrid()
+        {
+            int count = WorkspaceLayoutStore.ApplySmartGridArrangement(_windows.Values);
+            SaveCurrentWorkspaceLayout();
+            return count;
+        }
+
+        public void SaveCurrentWorkspaceLayout() => WorkspaceLayoutStore.SaveLayout(_windows.Values);
+
+        public void ToggleExperimentalVrMode()
+        {
+            if (!_hudVisible) SetHudVisible(true);
+            vrController?.ToggleVrMode();
         }
 
         public void ToggleHudVisibility() => SetHudVisible(!_hudVisible);
@@ -170,6 +212,8 @@ namespace Nexora.UI
         public void ResetSpatialWorkspace()
         {
             _mediaCinemaActive = false;
+            if (vrController != null && vrController.IsVrActive) vrController.SetVrActive(false);
+            WorkspaceLayoutStore.DeleteSavedLayout();
             foreach (var win in _windows.Values)
             {
                 win.ResetTransformToDefault();
@@ -234,7 +278,9 @@ namespace Nexora.UI
                     PlayerPrefs.SetInt(NexoraTheme.PrefShowPlanes, next ? 1 : 0);
                     PlayerPrefs.Save();
                     arEnvironment?.SetPlaneVisualization(next);
-                });
+                },
+                () => ArrangeSmartGrid(),
+                ToggleExperimentalVrMode);
             RegisterWindow(launcherChrome.Window, cam);
 
             // 3. Right-Side Floating Information & Developer Diagnostics Panel
@@ -344,7 +390,12 @@ namespace Nexora.UI
                 ApplyScaleToAll,
                 () => arEnvironment?.RecenterWorkspace(),
                 ResetSpatialWorkspace,
-                dist => arEnvironment?.SetWorkspaceDistance(dist));
+                dist => arEnvironment?.SetWorkspaceDistance(dist),
+                curve => _mediaApp?.SetCurvature(curve),
+                () => ArrangeSmartGrid(),
+                SaveCurrentWorkspaceLayout,
+                ToggleExperimentalVrMode,
+                handRouter);
             RegisterWindow(setChrome.Window, cam);
 
             // 5. Bottom Curved Application Dock
@@ -370,11 +421,13 @@ namespace Nexora.UI
                     ("hud", "Hide UI", NexoraTheme.TextSecondary, (System.Action)ToggleHudVisibility),
                 });
 
+            vrController?.Configure(cam, spatialHub, _mediaApp?.OutputTexture, _sprites, _audio);
             ApplyGlassOpacityToAll(NexoraTheme.DefaultGlassOpacity);
             ApplyScaleToAll(NexoraTheme.DefaultWorkspaceScale);
             arEnvironment?.SetWorkspaceDistance(NexoraTheme.DefaultWorkspaceDistance);
             arEnvironment?.SetPlaneVisualization(NexoraTheme.DefaultShowPlanes);
             arEnvironment?.SetSnapToSurfaces(NexoraTheme.DefaultSnapToSurface);
+            WorkspaceLayoutStore.TryLoadAndApply(_windows);
             SyncAllWindowStates();
             UpdateTopStatusBadge();
         }
@@ -466,6 +519,11 @@ namespace Nexora.UI
             win.SetSortingOrder(++_nextSortOrder);
             win.Focused += w => w.SetSortingOrder(++_nextSortOrder);
             win.StateChanged += (_, _) => SyncAllWindowStates();
+            win.DragEnded += w =>
+            {
+                WorkspaceLayoutStore.TrySnapWindowPose(w, _windows.Values);
+                SaveCurrentWorkspaceLayout();
+            };
             _windows[win.WindowId] = win;
         }
 

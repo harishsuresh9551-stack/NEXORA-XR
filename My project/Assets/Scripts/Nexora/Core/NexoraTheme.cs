@@ -15,6 +15,13 @@ namespace Nexora.Core
         public const string PrefSnapToSurface = "nexora.snap_surface";
         public const string PrefSoundFx = "nexora.sound_fx";
         public const string PrefClock24Hour = "nexora.clock_24h";
+        public const string PrefGestureSensitivity = "nexora.gesture_sensitivity";
+        public const string PrefPinchThreshold = "nexora.pinch_threshold";
+        public const string PrefMirrorHandX = "nexora.mirror_hand_x";
+        public const string PrefCurvatureAmount = "nexora.curvature_amount";
+        public const string PrefWindowSnap = "nexora.window_snap";
+        public const string PrefVrIpdMm = "nexora.vr_ipd_mm";
+        public const string PrefVrDistortionK1 = "nexora.vr_dist_k1";
 
         public static readonly Color GlassDarkBase = new Color(0.050f, 0.070f, 0.130f, 0.85f);
         public static readonly Color GlassHeaderFill = new Color(0.085f, 0.115f, 0.210f, 0.90f);
@@ -44,5 +51,12 @@ namespace Nexora.Core
         public static bool DefaultShowPlanes => PlayerPrefs.GetInt(PrefShowPlanes, 1) == 1;
         public static bool DefaultSnapToSurface => PlayerPrefs.GetInt(PrefSnapToSurface, 0) == 1;
         public static bool DefaultSoundFx => PlayerPrefs.GetInt(PrefSoundFx, 1) == 1;
+        public static float DefaultGestureSensitivity => PlayerPrefs.GetFloat(PrefGestureSensitivity, 1.15f);
+        public static float DefaultPinchThreshold => PlayerPrefs.GetFloat(PrefPinchThreshold, 0.28f);
+        public static bool DefaultMirrorHandX => PlayerPrefs.GetInt(PrefMirrorHandX, 0) == 1;
+        public static float DefaultCurvatureAmount => PlayerPrefs.GetFloat(PrefCurvatureAmount, 1.0f);
+        public static bool DefaultWindowSnap => PlayerPrefs.GetInt(PrefWindowSnap, 1) == 1;
+        public static float DefaultVrIpdMm => PlayerPrefs.GetFloat(PrefVrIpdMm, 63.0f);
+        public static float DefaultVrDistortionK1 => PlayerPrefs.GetFloat(PrefVrDistortionK1, 0.22f);
     }
 }
