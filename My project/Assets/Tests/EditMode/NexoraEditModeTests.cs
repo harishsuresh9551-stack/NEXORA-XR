@@ -382,5 +382,37 @@ namespace Nexora.Tests
                 if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
             }
         }
+
+        [Test]
+        public void SpatialWindow_SupportsMaximizeAndViewFollowToggle()
+        {
+            var go = new GameObject("WindowFeatureTest", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
+            try
+            {
+                var w = go.AddComponent<SpatialWindow>();
+                w.InitializeWindow("test", "Test", true, true, new Vector2(600, 460), 0.001f, Vector3.zero, Quaternion.identity, null, null, null, null);
+                Assert.IsFalse(w.IsMaximized);
+                Assert.IsFalse(w.IsViewFollowing);
+
+                w.ToggleMaximize();
+                Assert.IsTrue(w.IsMaximized);
+                Assert.GreaterOrEqual(w.UserScale, 1.35f);
+
+                w.ToggleMaximize();
+                Assert.IsFalse(w.IsMaximized);
+                Assert.AreEqual(1.0f, w.UserScale, 1e-4f);
+
+                w.ToggleViewFollow();
+                Assert.IsTrue(w.IsViewFollowing);
+
+                w.ResetTransformToDefault();
+                Assert.IsFalse(w.IsViewFollowing);
+                Assert.IsFalse(w.IsMaximized);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

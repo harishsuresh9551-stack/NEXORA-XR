@@ -76,7 +76,7 @@ namespace Nexora.UI
             headerBg.color = NexoraTheme.GlassHeaderFill;
 
             bool hasDepthButtons = pixelSize.x >= 500f;
-            int btnCount = 4 + (allowClose ? 1 : 0) + (hasDepthButtons ? 2 : 0);
+            int btnCount = 5 + (allowClose ? 1 : 0) + (hasDepthButtons ? 3 : 0);
             float reservedRight = btnCount * 34f + 22f;
 
             var titleTmp = CreateTMP("Title", headerGo.transform, title, 20, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.MidlineLeft);
@@ -113,7 +113,7 @@ namespace Nexora.UI
             headerDrag.TargetWindow = win;
             headerDrag.Kind = SpatialInteractionKind.Move;
 
-            // Chrome window buttons (Depth, Rotate, S-, +, -, X) cleanly spaced
+            // Chrome window buttons (Depth, Rotate, S-, +, M, F, -, X) cleanly spaced
             float x = -12f;
             if (allowClose)
             {
@@ -122,6 +122,14 @@ namespace Nexora.UI
             }
             CreateChromeIconButton(headerGo.transform, sprites, audio, "MinBtn", "-", NexoraTheme.TextSecondary, new Vector2(x, 0f), () => win.MinimizeWindow());
             x -= 34f;
+            var followBtn = CreateChromeIconButton(headerGo.transform, sprites, audio, "FollowBtn", "F", NexoraTheme.TextSecondary, new Vector2(x, 0f), () => win.ToggleViewFollow());
+            x -= 34f;
+            UnityEngine.UI.Button maxBtn = null;
+            if (hasDepthButtons)
+            {
+                maxBtn = CreateChromeIconButton(headerGo.transform, sprites, audio, "MaxBtn", "M", NexoraTheme.AccentCyan, new Vector2(x, 0f), () => win.ToggleMaximize());
+                x -= 34f;
+            }
             CreateChromeIconButton(headerGo.transform, sprites, audio, "ScaleUpBtn", "+", NexoraTheme.AccentCyan, new Vector2(x, 0f), () => win.StepScale(0.12f));
             x -= 34f;
             CreateChromeIconButton(headerGo.transform, sprites, audio, "ScaleDnBtn", "S-", NexoraTheme.TextSecondary, new Vector2(x, 0f), () => win.StepScale(-0.12f));
@@ -138,6 +146,7 @@ namespace Nexora.UI
                 x -= 34f;
                 CreateChromeIconButton(headerGo.transform, sprites, audio, "PullBtn", "D-", NexoraTheme.ButtonHighlight, new Vector2(x, 0f), () => win.AdjustDistance(-0.18f));
             }
+            win.SetChromeControlIndicators(followBtn.GetComponent<UnityEngine.UI.Image>(), maxBtn != null ? maxBtn.GetComponent<UnityEngine.UI.Image>() : null);
 
             // Main content area
             var contentGo = CreateUIObject("ContentRoot", go.transform);

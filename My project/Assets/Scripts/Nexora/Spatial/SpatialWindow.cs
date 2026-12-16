@@ -57,6 +57,15 @@ namespace Nexora.Spatial
         private SpatialWindowState _state = SpatialWindowState.Open;
         private bool _hovered;
         private bool _isDragging;
+        private bool _isMaximized;
+        private float _preMaxScale = 1.0f;
+        private bool _followView;
+        private Transform _worldParent;
+        private Camera _worldCamera;
+        private float _followHeightOffset = 0.05f;
+        private float _followDistance = 1.32f;
+        private UnityEngine.UI.Image _followBtnImg;
+        private UnityEngine.UI.Image _maxBtnImg;
 
         // Drag solver state
         private Vector3 _dragPlaneNormal;
@@ -73,6 +82,8 @@ namespace Nexora.Spatial
         public bool IsOpen => _state == SpatialWindowState.Open;
         public SpatialWindowState State => _state;
         public float UserScale => _userScale;
+        public bool IsMaximized => _isMaximized;
+        public bool IsViewFollowing => _followView;
         public Vector3 TargetLocalPos => _targetLocalPos;
         public Quaternion TargetLocalRot => _targetLocalRot;
 
@@ -112,6 +123,8 @@ namespace Nexora.Spatial
 
             _targetLocalPos = localPos;
             _targetLocalRot = localRot;
+            _worldParent = transform.parent;
+            _followHeightOffset = localPos.y;
             transform.localPosition = localPos;
             transform.localRotation = localRot;
             transform.localScale = _defaultLocalScale;
@@ -140,6 +153,33 @@ namespace Nexora.Spatial
         private void Update()
         {
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+
+            // Smooth optional body/gaze-follow mode without rigid head-locked discomfort
+            if (_followView && _state == SpatialWindowState.Open && !_isDragging && _worldCamera != null)
+            {
+                Vector3 flatFwd = _worldCamera.transform.forward;
+                flatFwd.y = 0f;
+                if (flatFwd.sqrMagnitude < 0.001f) flatFwd = Vector3.forward;
+                flatFwd.Normalize();
+
+                Vector3 desiredWorldPos = _worldCamera.transform.position + flatFwd * _followDistance + Vector3.up * _followHeightOffset;
+                Quaternion desiredWorldRot = Quaternion.LookRotation(flatFwd, Vector3.up);
+                float followT = 1f - Mathf.Exp(-4.2f * dt);
+
+                if (_worldParent != null)
+                {
+                    Vector3 targetInParent = _worldParent.InverseTransformPoint(desiredWorldPos);
+                    Quaternion rotInParent = Quaternion.Inverse(_worldParent.rotation) * desiredWorldRot;
+                    _targetLocalPos = Vector3.Lerp(_targetLocalPos, targetInParent, followT);
+                    _targetLocalRot = Quaternion.Slerp(_targetLocalRot, rotInParent, followT);
+                }
+                else
+                {
+                    _targetLocalPos = Vector3.Lerp(_targetLocalPos, desiredWorldPos, followT);
+                    _targetLocalRot = Quaternion.Slerp(_targetLocalRot, desiredWorldRot, followT);
+                }
+            }
+
             float t = 1f - Mathf.Exp(-14f * dt);
 
             transform.localPosition = Vector3.Lerp(transform.localPosition, _targetLocalPos, t);
@@ -180,9 +220,55 @@ namespace Nexora.Spatial
 
         public void SetWorldCamera(Camera cam)
         {
+            _worldCamera = cam;
             if (_canvas != null)
             {
                 _canvas.worldCamera = cam;
+            }
+        }
+
+        public void SetChromeControlIndicators(UnityEngine.UI.Image followImg, UnityEngine.UI.Image maxImg)
+        {
+            _followBtnImg = followImg;
+            _maxBtnImg = maxImg;
+            RefreshChromeIndicators();
+        }
+
+        public void ToggleViewFollow()
+        {
+            _followView = !_followView;
+            ShowBadge(_followView ? "Follow On" : "World Lock");
+            RefreshChromeIndicators();
+        }
+
+        public void ToggleMaximize()
+        {
+            if (!_isMaximized)
+            {
+                _preMaxScale = _userScale;
+                _userScale = Mathf.Min(maxScale, Mathf.Max(1.38f, _userScale + 0.30f));
+                _isMaximized = true;
+                ShowBadge("Maximized");
+            }
+            else
+            {
+                _userScale = Mathf.Clamp(_preMaxScale, minScale, maxScale);
+                _isMaximized = false;
+                ShowBadge($"Scale {Mathf.RoundToInt(_userScale * 100f)}%");
+            }
+            FocusWindow();
+            RefreshChromeIndicators();
+        }
+
+        private void RefreshChromeIndicators()
+        {
+            if (_followBtnImg != null)
+            {
+                _followBtnImg.color = _followView ? new Color(0.14f, 0.56f, 0.78f, 0.94f) : NexoraTheme.TextSecondary;
+            }
+            if (_maxBtnImg != null)
+            {
+                _maxBtnImg.color = _isMaximized ? new Color(0.14f, 0.56f, 0.78f, 0.94f) : NexoraTheme.AccentCyan;
             }
         }
 
@@ -285,12 +371,16 @@ namespace Nexora.Spatial
 
         public void ResetTransformToDefault()
         {
+            _followView = false;
+            _isMaximized = false;
+            _preMaxScale = 1.0f;
             _targetLocalPos = _defaultLocalPos;
             _targetLocalRot = _defaultLocalRot;
             _userScale = 1.0f;
             _state = startOpen ? SpatialWindowState.Open : SpatialWindowState.Closed;
             _targetAnimScale = _state == SpatialWindowState.Open ? 1f : 0.72f;
             _targetAlpha = _state == SpatialWindowState.Open ? 1f : 0f;
+            RefreshChromeIndicators();
             StateChanged?.Invoke(this, _state);
         }
 

@@ -87,6 +87,10 @@ namespace Nexora.Apps
         private NexoraAudioSynth _audio;
         private string _searchFilter = string.Empty;
         private TextMeshProUGUI _statusText;
+        private UnityEngine.UI.Image _deleteBtnImg;
+        private TextMeshProUGUI _deleteBtnLabel;
+        private float _deleteArmTimer;
+        private bool _deleteConfirmArmed;
         private string _storagePath;
         private int _selectedIndex;
         private bool _suppressInputEvents;
@@ -128,14 +132,21 @@ namespace Nexora.Apps
 
             WindowChromeFactory.CreateGlassButton(topRow.transform, sprites, audio, "NewNoteBtn", "+ New", new Color(0.16f, 0.56f, 0.78f, 0.92f), 14, () =>
             {
+                DisarmDeleteConfirm();
                 _store.AddNote($"Spatial Note {_store.Notes.Count + 1}", "");
                 _selectedIndex = 0;
                 SaveNotes("Created new note");
                 RefreshListAndEditor(sprites, audio);
             });
-            WindowChromeFactory.CreateGlassButton(topRow.transform, sprites, audio, "DeleteNoteBtn", "Delete", new Color(0.55f, 0.18f, 0.24f, 0.85f), 14, () =>
+            var delBtn = WindowChromeFactory.CreateGlassButton(topRow.transform, sprites, audio, "DeleteNoteBtn", "Delete", new Color(0.55f, 0.18f, 0.24f, 0.85f), 14, () =>
             {
                 if (_store.Notes.Count == 0) return;
+                if (!_deleteConfirmArmed)
+                {
+                    ArmDeleteConfirm();
+                    return;
+                }
+                DisarmDeleteConfirm();
                 _store.RemoveNoteAt(_selectedIndex);
                 if (_store.Notes.Count == 0)
                 {
@@ -144,7 +155,9 @@ namespace Nexora.Apps
                 _selectedIndex = Mathf.Clamp(_selectedIndex, 0, _store.Notes.Count - 1);
                 SaveNotes("Note deleted");
                 RefreshListAndEditor(sprites, audio);
-            });
+            }, singleLineAutoSize: true);
+            _deleteBtnImg = delBtn.GetComponent<UnityEngine.UI.Image>();
+            _deleteBtnLabel = delBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             // Search Notes Bar
             _searchInput = CreateInputField(sideCard.transform, sprites, "SearchInput", "Filter notes...", 13, FontStyles.Normal, singleLine: true);
@@ -242,6 +255,36 @@ namespace Nexora.Apps
             RefreshListAndEditor(sprites, audio);
         }
 
+        private void Update()
+        {
+            if (_deleteConfirmArmed)
+            {
+                _deleteArmTimer -= Time.unscaledDeltaTime;
+                if (_deleteArmTimer <= 0f)
+                {
+                    DisarmDeleteConfirm();
+                    if (_statusText != null) _statusText.text = "Delete cancelled";
+                }
+            }
+        }
+
+        private void ArmDeleteConfirm()
+        {
+            _deleteConfirmArmed = true;
+            _deleteArmTimer = 3.0f;
+            if (_deleteBtnLabel != null) _deleteBtnLabel.text = "Confirm?";
+            if (_deleteBtnImg != null) _deleteBtnImg.color = new Color(0.78f, 0.42f, 0.12f, 0.94f);
+            if (_statusText != null) _statusText.text = "Tap Confirm? within 3s to delete";
+        }
+
+        private void DisarmDeleteConfirm()
+        {
+            _deleteConfirmArmed = false;
+            _deleteArmTimer = 0f;
+            if (_deleteBtnLabel != null) _deleteBtnLabel.text = "Delete";
+            if (_deleteBtnImg != null) _deleteBtnImg.color = new Color(0.55f, 0.18f, 0.24f, 0.85f);
+        }
+
         private void OnEditorChanged()
         {
             if (_suppressInputEvents || _store.Notes.Count == 0) return;
@@ -275,6 +318,7 @@ namespace Nexora.Apps
                 Color col = idx == _selectedIndex ? new Color(0.18f, 0.42f, 0.68f, 0.92f) : NexoraTheme.ButtonNormal;
                 var btn = WindowChromeFactory.CreateGlassButton(_sidebarContent, sprites, audio, $"NoteRow_{i}", note.title, col, 13, () =>
                 {
+                    DisarmDeleteConfirm();
                     _selectedIndex = idx;
                     RefreshListAndEditor(sprites, audio);
                 });

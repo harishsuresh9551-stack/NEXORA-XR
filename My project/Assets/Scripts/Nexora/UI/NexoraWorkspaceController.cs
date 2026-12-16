@@ -49,6 +49,10 @@ namespace Nexora.UI
         private NexoraVoiceCommandController _voiceController;
 
         private GameObject _hudRestoreOverlay;
+        private CanvasGroup _startupOverlayGroup;
+        private UnityEngine.UI.Image _startupProgressFill;
+        private float _startupElapsed;
+        private bool _startupDismissed;
         private CanvasGroup _topBrandGroup;
         private UnityEngine.UI.Image _statusDot;
         private TextMeshProUGUI _statusHeaderText;
@@ -59,6 +63,7 @@ namespace Nexora.UI
         private int _nextSortOrder = 20;
 
         public Transform SpatialHubTransform => spatialHub;
+        public bool IsStartupOverlayActive => _startupOverlayGroup != null && !_startupDismissed && _startupOverlayGroup.gameObject.activeSelf;
 
         private void Awake()
         {
@@ -90,6 +95,50 @@ namespace Nexora.UI
             _voiceController.StatusUpdated += OnVoiceStatusUpdated;
 
             BuildSpatialWorkspace();
+        }
+
+        private void Update()
+        {
+            if (_startupOverlayGroup != null && !_startupDismissed)
+            {
+                _startupElapsed += Time.unscaledDeltaTime;
+                float norm = Mathf.Clamp01(_startupElapsed / 0.85f);
+                if (_startupProgressFill != null)
+                {
+                    var rt = _startupProgressFill.rectTransform;
+                    rt.anchorMax = new Vector2(Mathf.SmoothStep(0.08f, 1f, norm), 1f);
+                }
+                if (_startupElapsed > 0.85f)
+                {
+                    float fade = 1f - Mathf.Clamp01((_startupElapsed - 0.85f) / 0.30f);
+                    _startupOverlayGroup.alpha = fade;
+                    if (fade <= 0.01f) SkipStartupOverlay();
+                }
+            }
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+            {
+                _mediaApp?.SetPlaying(false);
+                SaveCurrentWorkspaceLayout();
+            }
+            else
+            {
+                cpuBridge?.ResetBridgeState();
+                arEnvironment?.OnAppResumed();
+            }
+        }
+
+        public void SkipStartupOverlay()
+        {
+            _startupDismissed = true;
+            if (_startupOverlayGroup != null)
+            {
+                _startupOverlayGroup.alpha = 0f;
+                _startupOverlayGroup.gameObject.SetActive(false);
+            }
         }
 
         private void OnEnable()
@@ -240,6 +289,7 @@ namespace Nexora.UI
 
             BuildMinimalBrandingBar(cam);
             BuildHudRestoreOverlay();
+            BuildStartupOverlay(cam);
 
             // Helper computing inward arc facing relative to user camera ~1.45m in front of hub
             Quaternion ArcFacing(Vector3 localPos)
@@ -624,6 +674,72 @@ namespace Nexora.UI
 
             overlay.SetActive(false);
             _hudRestoreOverlay = overlay;
+        }
+
+        private void BuildStartupOverlay(Camera cam)
+        {
+            var splash = new GameObject("NexoraStartupOverlay", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup), typeof(GraphicRaycaster));
+            splash.transform.SetParent(transform, false);
+            var canvas = splash.GetComponent<Canvas>();
+            canvas.renderMode = cam != null ? RenderMode.ScreenSpaceCamera : RenderMode.ScreenSpaceOverlay;
+            if (cam != null)
+            {
+                canvas.worldCamera = cam;
+                canvas.planeDistance = 0.75f;
+            }
+            canvas.sortingOrder = 100;
+
+            var scaler = splash.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            _startupOverlayGroup = splash.GetComponent<CanvasGroup>();
+            _startupOverlayGroup.blocksRaycasts = false;
+
+            var card = WindowChromeFactory.CreateUIObject("StartupPill", splash.transform);
+            var cRt = card.GetComponent<RectTransform>();
+            cRt.anchorMin = new Vector2(0.5f, 0.5f);
+            cRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cRt.pivot = new Vector2(0.5f, 0.5f);
+            cRt.sizeDelta = new Vector2(540f, 148f);
+
+            var bg = card.AddComponent<UnityEngine.UI.Image>();
+            bg.sprite = _sprites.GlassPanel;
+            bg.type = UnityEngine.UI.Image.Type.Sliced;
+            bg.color = new Color(0.04f, 0.06f, 0.13f, 0.94f);
+
+            var rim = WindowChromeFactory.CreateUIObject("Rim", card.transform);
+            WindowChromeFactory.StretchFull(rim, Vector2.zero, Vector2.zero);
+            var rimImg = rim.AddComponent<UnityEngine.UI.Image>();
+            rimImg.sprite = _sprites.SpecularOutline;
+            rimImg.type = UnityEngine.UI.Image.Type.Sliced;
+            rimImg.color = NexoraTheme.AccentCyan;
+            rimImg.raycastTarget = false;
+
+            var title = WindowChromeFactory.CreateTMP("BootTitle", card.transform, NexoraTheme.BrandTitle, 32, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.Center);
+            title.rectTransform.anchorMin = new Vector2(0f, 0.54f); title.rectTransform.anchorMax = new Vector2(1f, 0.92f);
+            title.rectTransform.offsetMin = Vector2.zero; title.rectTransform.offsetMax = Vector2.zero;
+
+            var credit = WindowChromeFactory.CreateTMP("BootCredit", card.transform, NexoraTheme.BrandCredit, 16, FontStyles.Normal, NexoraTheme.AccentCyan, TextAlignmentOptions.Center);
+            credit.rectTransform.anchorMin = new Vector2(0f, 0.30f); credit.rectTransform.anchorMax = new Vector2(1f, 0.56f);
+            credit.rectTransform.offsetMin = Vector2.zero; credit.rectTransform.offsetMax = Vector2.zero;
+
+            var track = WindowChromeFactory.CreateUIObject("ProgressTrack", card.transform);
+            var tRt = track.GetComponent<RectTransform>();
+            tRt.anchorMin = new Vector2(0.14f, 0.14f); tRt.anchorMax = new Vector2(0.86f, 0.21f);
+            tRt.offsetMin = Vector2.zero; tRt.offsetMax = Vector2.zero;
+            var tImg = track.AddComponent<UnityEngine.UI.Image>();
+            tImg.sprite = _sprites.GlassPill; tImg.type = UnityEngine.UI.Image.Type.Sliced;
+            tImg.color = new Color(0.14f, 0.22f, 0.36f, 0.85f);
+
+            var fill = WindowChromeFactory.CreateUIObject("ProgressFill", track.transform);
+            var fRt = fill.GetComponent<RectTransform>();
+            fRt.anchorMin = Vector2.zero; fRt.anchorMax = new Vector2(0.08f, 1f);
+            fRt.offsetMin = Vector2.zero; fRt.offsetMax = Vector2.zero;
+            _startupProgressFill = fill.AddComponent<UnityEngine.UI.Image>();
+            _startupProgressFill.sprite = _sprites.GlassPill; _startupProgressFill.type = UnityEngine.UI.Image.Type.Sliced;
+            _startupProgressFill.color = NexoraTheme.AccentCyan;
         }
 
         private void RegisterWindow(SpatialWindow win, Camera cam)

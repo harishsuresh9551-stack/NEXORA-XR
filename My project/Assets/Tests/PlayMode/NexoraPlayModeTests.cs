@@ -92,13 +92,20 @@ namespace Nexora.Tests.PlayMode
             var whiteboard = Object.FindAnyObjectByType<WhiteboardApp>(FindObjectsInactive.Include);
             Assert.IsNotNull(whiteboard);
             Assert.IsNotNull(whiteboard.BoardTexture);
+            Assert.IsTrue(whiteboard.IsTransparentCanvas);
+            Assert.AreEqual(0f, whiteboard.BoardTexture.GetPixel(0, 0).a, 1e-4f, "Whiteboard corner should default to transparent alpha=0 for PNG export.");
 
             var modelViewer = Object.FindAnyObjectByType<ModelViewerApp>(FindObjectsInactive.Include);
             Assert.IsNotNull(modelViewer);
 
-            // Capture default cockpit render (and inspect Media Files drawer briefly)
+            // Verify animated startup overlay appears briefly and fades smoothly into cockpit
             var cam = env.MainCamera;
             Assert.IsNotNull(cam);
+            Assert.IsTrue(controller.IsStartupOverlayActive, "Animated startup welcome card should appear on boot.");
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-startup.png");
+            yield return new WaitForSecondsRealtime(1.25f);
+            Assert.IsFalse(controller.IsStartupOverlayActive, "Startup overlay should dismiss cleanly into workspace.");
+
             CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-default.png");
 
             media.ToggleFilesDrawer();
@@ -114,15 +121,26 @@ namespace Nexora.Tests.PlayMode
             controller.OpenOrToggleWindow("gallery");
             controller.OpenOrToggleWindow("docs");
 
-            // Open Whiteboard + 3D Viewer, draw real stroke + spawn AR prop, and inspect
+            // Open Whiteboard + 3D Viewer, test Rainbow + Shape tools + free stroke + AR model spawn, and inspect
             controller.OpenOrToggleWindow("whiteboard");
             controller.OpenOrToggleWindow("models");
-            whiteboard.PaintSegment(new Vector2(0.18f, 0.30f), new Vector2(0.82f, 0.72f));
-            whiteboard.PaintSegment(new Vector2(0.18f, 0.72f), new Vector2(0.82f, 0.30f));
+            whiteboard.SetBrushMode(WhiteboardApp.BrushMode.Rainbow);
+            whiteboard.BeginStrokeUv(new Vector2(0.18f, 0.30f));
+            whiteboard.MoveStrokeUv(new Vector2(0.82f, 0.72f));
+            whiteboard.EndStrokeUv();
+            whiteboard.CycleShapeTool(); // Line
+            whiteboard.CycleShapeTool(); // Circle
+            whiteboard.BeginStrokeUv(new Vector2(0.32f, 0.25f));
+            whiteboard.MoveStrokeUv(new Vector2(0.68f, 0.78f));
+            whiteboard.EndStrokeUv();
+            whiteboard.CycleShapeTool(); // Rect
+            whiteboard.CycleShapeTool(); // Back to Free
+            whiteboard.SetBrushMode(WhiteboardApp.BrushMode.Pen);
             modelViewer.SelectModel(1);
             modelViewer.SpawnCurrentModelInRoom();
             yield return new WaitForSecondsRealtime(0.55f);
             CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-board-3d.png");
+            whiteboard.Undo();
             whiteboard.Undo();
             controller.OpenOrToggleWindow("whiteboard");
             controller.OpenOrToggleWindow("models");
@@ -183,6 +201,14 @@ namespace Nexora.Tests.PlayMode
             yield return null;
             controller.SetHudVisible(true);
             yield return null;
+
+            notesWin.ToggleMaximize();
+            Assert.IsTrue(notesWin.IsMaximized);
+            notesWin.ToggleMaximize();
+            notesWin.ToggleViewFollow();
+            Assert.IsTrue(notesWin.IsViewFollowing);
+            notesWin.ToggleViewFollow();
+            env.OnAppResumed();
 
             // Exercise Spatial Browser, Voice Command execution, Model Wireframe, Gallery Slideshow, Whiteboard Redo, & Autonomous Assist
             var browser = Object.FindAnyObjectByType<SpatialBrowserApp>(FindObjectsInactive.Include);

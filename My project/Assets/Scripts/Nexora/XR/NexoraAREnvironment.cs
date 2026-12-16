@@ -112,6 +112,24 @@ namespace Nexora.XR
             if (anchorManager != null) anchorManager.trackablesChanged.RemoveListener(OnAnchorsChanged);
         }
 
+        private void OnApplicationPause(bool paused)
+        {
+            if (!paused)
+            {
+                OnAppResumed();
+            }
+        }
+
+        public void OnAppResumed()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            _cameraPermissionGranted = Permission.HasUserAuthorizedPermission(Permission.Camera);
+#endif
+            ConfigureCameraAndSubsystems();
+            UpdateFallbackCameraBackdrop();
+            StateUpdated?.Invoke();
+        }
+
         private void Update()
         {
             if (IsUnsupportedFallback)

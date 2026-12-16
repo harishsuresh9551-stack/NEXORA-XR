@@ -39,6 +39,12 @@ namespace Nexora.Input
 
         public void SetMaxProcessFps(float fps) => maxProcessFps = Mathf.Clamp(fps, 5f, 30f);
 
+        public void ResetBridgeState()
+        {
+            _conversionBusy = false;
+            _lastAcquireTime = 0.0;
+        }
+
         private void Awake()
         {
             _rgbaBuffer = new byte[targetWidth * targetHeight * 4];
