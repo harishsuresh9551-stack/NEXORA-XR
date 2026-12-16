@@ -34,17 +34,17 @@ Automated Unity Editor tooling lives under [My project/Assets/Editor/](My%20proj
 
 ## Screenshots (Captured from Unity PlayMode Renders)
 
-| Default Mixed-Reality Cockpit | Spatial Apps & Browser Companion |
+| Animated Startup Welcome | Default Mixed-Reality Cockpit |
 |---|---|
-| ![Default Workspace](docs/screenshots/nexora-default.png) | ![Spatial Browser](docs/screenshots/nexora-browser-apps.png) |
+| ![Startup Experience](docs/screenshots/nexora-startup.png) | ![Default Workspace](docs/screenshots/nexora-default.png) |
 
-| Gallery & PDF Reader | Spatial Whiteboard & 3D Viewer |
+| Spatial Apps & Browser Companion | Clock & Calendar / Settings |
+|---|---|
+| ![Spatial Browser](docs/screenshots/nexora-browser-apps.png) | ![Clock and Settings](docs/screenshots/nexora-clock-settings.png) |
+
+| Gallery & PDF Reader | AIRSCRIBE Whiteboard & 3D Viewer |
 |---|---|
 | ![Gallery and Docs](docs/screenshots/nexora-gallery-docs.png) | ![Whiteboard and 3D](docs/screenshots/nexora-board-3d.png) |
-
-| Clock & Calendar / Settings |
-|---|
-| ![Clock and Settings](docs/screenshots/nexora-clock-settings.png) |
 
 ---
 
@@ -61,7 +61,7 @@ Automated Unity Editor tooling lives under [My project/Assets/Editor/](My%20proj
   - **Pinch + Move on Whiteboard:** Draw strokes directly in air space.
 - **Voice Control (`Mic` in Top Bar):** Offline-preferred Android `SpeechRecognizer` supporting commands such as `"Open notes"`, `"Open cinema"`, `"Open whiteboard"`, `"Open calculator"`, `"Open browser"`, `"Increase screen size"`, `"Play video"`, `"Pause video"`, `"Recenter workspace"`, `"Hide interface"`, and `"Show interface"`.
 - **Touchscreen Fallback (Always Prioritized):** Single-finger drag/tap, two-finger pinch & twist, and Editor mouse look/scroll.
-- **Window chrome & Workspace Controls:** `D-` / `D+` (viewing depth), `R` (rotate), `S-` / `+` (scale), `-` (minimize), `X` (close), plus **Smart Arrange Grid**, **Save Layout** (`nexora_workspace_layout.json`), and **Experimental SBS VR Mode** (`IPD`, `Lens K1`, `Gaze Dwell`, `360 Dome`, `Recenter`).
+- **Window chrome & Workspace Controls:** `D-` / `D+` (viewing depth), `R` (rotate), `S-` / `+` (scale), `M` (maximize/restore), `F` (toggle smooth view-following vs world-locked anchor), `-` (minimize), `X` (close), plus **Smart Arrange Grid**, **Save Layout** (`nexora_workspace_layout.json`), and **Experimental SBS VR Mode** (`IPD`, `Lens K1`, `Gaze Dwell`, `360 Dome`, `Recenter`).
 - **Bottom Curved Dock:** Quick toggle for `Media`, `Gallery`, `Docs`, `Notes`, `Board`, `3D`, `Calc`, `Clock`, `Web`, `Settings`, **Recenter**, and **Hide UI**.
 
 ---
@@ -104,16 +104,16 @@ See [CHANGELOG.md](CHANGELOG.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md) for 
 ## Build & Validation Status
 
 - **Verified APK Artifact (`Development Build` / Debug-Signed):**
-  - **Paths:** `Builds/Android/NEXORA-XR.apk` & `My project/Builds/Android/NEXORA-XR.apk`
+  - **Paths:** `Builds/Android/NEXORA-XR.apk` & `My project/Builds/Android/NEXORA-XR.apk` (previous build preserved at `Builds/Android/NEXORA-XR-v1.0.0-backup.apk`)
   - **Package:** `com.harish.nexoraxr` (`versionName 1.0.0`, `versionCode 3`, `arm64-v8a`, `minSdkVersion 26`, `targetSdkVersion 36`, `UnityPlayerGameActivity`)
-  - **Size & Timestamp:** `66,550,414` bytes (`63.47 MB`), built `2026-12-16 18:49:08`
-  - **SHA-256:** `F89B51298B35DE3B4C7AEDE5CE24CDBEF1078FAEFF01079F76DD49C0194E33E2`
+  - **Size & Timestamp:** `83,930,882` bytes (`80.04 MB`), built `2026-12-16 19:41:28`
+  - **SHA-256:** `43E527D96E37D1D0338A65C9A69C24AF040F29EF425476FF37851608AFADE6F6`
   - **Verified Manifest Permissions & Queries:** `CAMERA`, `RECORD_AUDIO`, `READ_MEDIA_VIDEO`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE (maxSdkVersion=32)`, `INTERNET`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH`, `ACCESS_NETWORK_STATE`, `android.hardware.camera.ar (required=false)`, `<queries>` (`android.speech.RecognitionService`, `https` `ACTION_VIEW`, `com.google.ar.core`)
   - **Verified Packaged Libraries & Assets:** `libil2cpp.so`, `libunity.so`, `libUnityARCore.so`, `libarcore_sdk_c.so`, `libarcore_sdk_jni.so`, `libmediapipe_tasks_vision_jni.so`, `classes.dex`–`classes8.dex`, and uncompressed `assets/Nexora/hand_landmarker.task` (`7,819,105` bytes).
 - **Editor EditMode & PlayMode Validation:**
-  - `NexoraEditModeTests`: **11/11 passed** (`0.250s`, 0 failed, 0 skipped).
-  - `NexoraPlayModeTests`: **1/1 passed** (`5.845s`, 0 failed, 0 skipped).
-  - **Measured Unity Editor PlayMode Baseline (Windows D3D12, `1920x1080` capture):** `16.63 ms` avg frame time (`60.1 FPS` over 30 frames), `59.9 MB` managed heap (`723.8 MB` Editor-process total allocated memory). Editor measurements do not include Android ARCore camera, MediaPipe native TFLite inference, or Android GPU memory overhead.
+  - `NexoraEditModeTests`: **12/12 passed** (`0.437s`, 0 failed, 0 skipped).
+  - `NexoraPlayModeTests`: **1/1 passed** (`7.906s`, 0 failed, 0 skipped).
+  - **Measured Unity Editor PlayMode Baseline (Windows D3D12, `1920x1080` capture):** `16.56 ms` avg frame time (`60.4 FPS` over 30 frames), `62.4 MB` managed heap (`711.3 MB` Editor-process total allocated memory). Editor measurements do not include Android ARCore camera, MediaPipe native TFLite inference, or Android GPU memory overhead.
 - **Physical Smartphone Testing Requirements (Pending Attached Hardware):**
   - Requires an ARM64 Android smartphone (`Android 8.0+` / API 26+, Google Play Services for AR installed, rear camera, microphone) connected via USB debugging (`adb devices` currently lists zero attached devices).
   - Physical hardware checklist after `adb install -r Builds/Android/NEXORA-XR.apk`:

@@ -2,6 +2,13 @@
 
 All notable milestones in **NEXORA XR** (`Designed by HARISH SAI KRISHNAN`) are documented in this file.
 
+## [1.0.1-dev] - 2026-12-16
+### Added & Improved
+- **Animated Startup Experience & App Lifecycle:** Added animated translucent startup splash card (`NEXORA XR · Designed by HARISH SAI KRISHNAN` with smooth progress fill on `ScreenSpaceCamera`) plus `OnApplicationPause` lifecycle handling across `NexoraWorkspaceController`, `NexoraAREnvironment`, and `ArCameraCpuFrameProvider` (auto-pausing media, saving layout, resetting CPU frame bridge, and re-checking Android Camera permissions on resume).
+- **Spatial Window Controls (`F` & `M`):** Added per-window smooth **View-Following (`F`)** vs **World-Locked** toggle and **Maximize (`M`)** chrome buttons cleanly in `WindowChromeFactory` & `SpatialWindow`.
+- **AIRSCRIBE Spatial Whiteboard Upgrades:** Added **Rainbow Brush**, **Shape Tools** (`Free`, `Line`, `Circle`, `Rect` with live drag preview), and **Transparent Canvas (`alpha = 0`) + Transparent PNG Export** alongside frosted slate backdrop toggle (`ClearBG`/`SlateBG`).
+- **Notes Safety & Verification:** Added 3-second two-tap inline **`Delete -> Confirm?`** guard in `NotesApp`, expanded `NexoraEditModeTests` (**12/12 passed**) and `NexoraPlayModeTests` (**1/1 passed**, `16.56 ms` / `60.4 FPS`), rebuilt `Builds/Android/NEXORA-XR.apk` (`83,930,882` bytes / `80.04 MB`, SHA-256 `43E527D96E37D1D0338A65C9A69C24AF040F29EF425476FF37851608AFADE6F6`), and preserved `NEXORA-XR-v1.0.0-backup.apk`.
+
 ## [1.0.0] - 2026-12-16
 ### Added
 - **App Identity & Packaging:** Finalized Android package identifier `com.harish.nexoraxr`, output APK path `Builds/Android/NEXORA-XR.apk` (`66,550,414` bytes / `63.47 MB`, SHA-256 `F89B51298B35DE3B4C7AEDE5CE24CDBEF1078FAEFF01079F76DD49C0194E33E2`, Development build), procedural `512x512` Spatial Portal app icon (`NexoraAppIcon.png`), `1024x512` Spatial Horizon splash asset (`NexoraSplashLogo.png`), and `NexoraAndroidManifestPostprocessor.cs` guaranteeing `CAMERA`, `RECORD_AUDIO`, `READ_MEDIA_VIDEO`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE (maxSdkVersion=32)`, optional `android.hardware.camera.ar`, and Android 11+ `<queries>` (`android.speech.RecognitionService`, `https` `ACTION_VIEW`).
