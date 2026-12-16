@@ -20,6 +20,9 @@ namespace Nexora.Editor
     {
         private const string XrRoot = "Assets/XR";
         private const string XrSettingsRoot = "Assets/XR/Settings";
+        private const string TexturesRoot = "Assets/Textures";
+        private const string AppIconPath = "Assets/Textures/NexoraAppIcon.png";
+        private const string SplashLogoPath = "Assets/Textures/NexoraSplashLogo.png";
 
         [MenuItem("NEXORA XR/1. Configure Android, XR & URP")]
         public static void ConfigureAndroidAndXR()
@@ -29,6 +32,7 @@ namespace Nexora.Editor
             LogToolchainInfo();
             ConfigureBuildTarget();
             ConfigurePlayerSettings();
+            EnsureBrandingAssets();
             ConfigureQualityForMobileMR();
             ConfigureUrpRenderers();
             ConfigureXrAndArCore();
@@ -65,10 +69,10 @@ namespace Nexora.Editor
         {
             PlayerSettings.companyName = "HARISH SAI KRISHNAN";
             PlayerSettings.productName = "NEXORA XR";
-            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.harishsaikrishnan.nexoraxr");
-            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "com.harishsaikrishnan.nexoraxr");
-            PlayerSettings.bundleVersion = "0.1.0-alpha";
-            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.harish.nexoraxr");
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "com.harish.nexoraxr");
+            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.Android.bundleVersionCode = 3;
 
             // Fullscreen landscape orientation for smartphone spatial computing
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
@@ -93,6 +97,108 @@ namespace Nexora.Editor
 
             PlayerSettings.stripEngineCode = true;
             PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.Low);
+        }
+
+        private static void EnsureBrandingAssets()
+        {
+            EnsureFolder("Assets", "Textures");
+
+            // 1. Original 512x512 Spatial Glass Portal App Icon
+            var iconTex = new Texture2D(512, 512, TextureFormat.RGBA32, false);
+            var iconPx = new Color32[512 * 512];
+            for (int y = 0; y < 512; y++)
+            {
+                float ny = (y / 511f) * 2f - 1f;
+                for (int x = 0; x < 512; x++)
+                {
+                    float nx = (x / 511f) * 2f - 1f;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny);
+                    float box = Mathf.Max(Mathf.Abs(nx), Mathf.Abs(ny));
+
+                    // Deep space base with radial indigo-cyan spatial halo and dual glass rings
+                    Color c = new Color(0.035f, 0.055f, 0.125f, 1f);
+                    float aura = Mathf.Exp(-r * 2.1f);
+                    c += new Color(0.06f, 0.24f, 0.42f, 0f) * aura;
+
+                    float ring1 = Mathf.Exp(-Mathf.Abs(r - 0.54f) * 34f);
+                    float ring2 = Mathf.Exp(-Mathf.Abs(r - 0.36f) * 42f);
+                    float centerOrb = Mathf.Exp(-r * 8f);
+                    c += new Color(0.24f, 0.88f, 1.0f, 0f) * ring1;
+                    c += new Color(0.62f, 0.44f, 1.0f, 0f) * ring2;
+                    c += new Color(0.75f, 0.96f, 1.0f, 0f) * centerOrb * 0.6f;
+
+                    // Crisp glass border bevel
+                    float bevel = Mathf.Exp(-Mathf.Abs(box - 0.88f) * 45f) * 0.4f;
+                    c += new Color(0.55f, 0.82f, 1.0f, 0f) * bevel;
+                    c.a = 1f;
+                    iconPx[y * 512 + x] = (Color32)c;
+                }
+            }
+            iconTex.SetPixels32(iconPx);
+            iconTex.Apply();
+            File.WriteAllBytes(Path.GetFullPath(Path.Combine(Application.dataPath, "..", AppIconPath)), iconTex.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(iconTex);
+
+            // 2. Original 1024x512 Spatial Horizon Splash Logo
+            var splashTex = new Texture2D(1024, 512, TextureFormat.RGBA32, false);
+            var spPx = new Color32[1024 * 512];
+            for (int y = 0; y < 512; y++)
+            {
+                float ny = (y / 511f) * 2f - 1f;
+                for (int x = 0; x < 1024; x++)
+                {
+                    float nx = (x / 1023f) * 2f - 1f;
+                    float radial = Mathf.Sqrt(nx * nx * 0.65f + ny * ny * 1.4f);
+                    float ring = Mathf.Exp(-Mathf.Abs(radial - 0.46f) * 28f);
+                    float horizon = Mathf.Exp(-Mathf.Abs(ny) * 14f) * Mathf.Max(0f, 1f - Mathf.Abs(nx));
+                    Color c = new Color(0f, 0f, 0f, 0f);
+                    float alpha = Mathf.Clamp01(ring + horizon * 0.75f);
+                    c = new Color(0.24f * ring + 0.56f * horizon, 0.84f * ring + 0.64f * horizon, 1.0f, alpha);
+                    spPx[y * 1024 + x] = (Color32)c;
+                }
+            }
+            splashTex.SetPixels32(spPx);
+            splashTex.Apply();
+            File.WriteAllBytes(Path.GetFullPath(Path.Combine(Application.dataPath, "..", SplashLogoPath)), splashTex.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(splashTex);
+
+            AssetDatabase.Refresh();
+
+            var iconImporter = AssetImporter.GetAtPath(AppIconPath) as TextureImporter;
+            if (iconImporter != null)
+            {
+                iconImporter.textureType = TextureImporterType.Default;
+                iconImporter.sRGBTexture = true;
+                iconImporter.npotScale = TextureImporterNPOTScale.None;
+                iconImporter.SaveAndReimport();
+            }
+
+            var splashImporter = AssetImporter.GetAtPath(SplashLogoPath) as TextureImporter;
+            if (splashImporter != null)
+            {
+                splashImporter.textureType = TextureImporterType.Sprite;
+                splashImporter.spriteImportMode = SpriteImportMode.Single;
+                splashImporter.sRGBTexture = true;
+                splashImporter.SaveAndReimport();
+            }
+
+            var loadedIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(AppIconPath);
+            if (loadedIcon != null)
+            {
+                PlayerSettings.SetIcons(NamedBuildTarget.Android, new[] { loadedIcon }, IconKind.Any);
+            }
+
+            var loadedSplash = AssetDatabase.LoadAssetAtPath<Sprite>(SplashLogoPath);
+            PlayerSettings.SplashScreen.show = true;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
+            PlayerSettings.SplashScreen.backgroundColor = new Color(0.03f, 0.045f, 0.095f, 1f);
+            if (loadedSplash != null)
+            {
+                PlayerSettings.SplashScreen.logos = new[]
+                {
+                    PlayerSettings.SplashScreenLogo.Create(2.0f, loadedSplash)
+                };
+            }
         }
 
         private static void ConfigureQualityForMobileMR()

@@ -29,7 +29,7 @@ namespace Nexora.Editor
     {
         public const string WorkspaceScenePath = "Assets/Scenes/NEXORA_XR_Workspace.unity";
         private const string PlanePrefabPath = "Assets/Prefabs/Nexora/NexoraPlaneVisualizer.prefab";
-        private const string RelativeApkPath = "Builds/Android/NEXORA-XR-alpha.apk";
+        private const string RelativeApkPath = "Builds/Android/NEXORA-XR.apk";
 
         [MenuItem("NEXORA XR/2. Create & Configure AR Workspace Scene")]
         public static void CreateAndSaveWorkspaceScene()
@@ -65,6 +65,7 @@ namespace Nexora.Editor
                 typeof(AudioListener),
                 typeof(ARCameraManager),
                 typeof(ARCameraBackground),
+                typeof(AROcclusionManager),
                 typeof(TrackedPoseDriver));
             camGo.tag = "MainCamera";
             camGo.transform.SetParent(offsetGo.transform, false);
@@ -84,8 +85,14 @@ namespace Nexora.Editor
             camMgr.requestedFacingDirection = CameraFacingDirection.World;
             camMgr.autoFocusRequested = true;
             camMgr.requestedBackgroundRenderingMode = CameraBackgroundRenderingMode.BeforeOpaques;
+            camMgr.requestedLightEstimation = LightEstimation.AmbientIntensity | LightEstimation.AmbientColor | LightEstimation.MainLightDirection;
 
             var camBg = camGo.GetComponent<ARCameraBackground>();
+            var occMgr = camGo.GetComponent<AROcclusionManager>();
+            occMgr.requestedEnvironmentDepthMode = EnvironmentDepthMode.Fastest;
+            occMgr.requestedOcclusionPreferenceMode = OcclusionPreferenceMode.PreferEnvironmentOcclusion;
+            occMgr.requestedHumanStencilMode = HumanSegmentationStencilMode.Disabled;
+            occMgr.requestedHumanDepthMode = HumanSegmentationDepthMode.Disabled;
 
             var poseDriver = camGo.GetComponent<TrackedPoseDriver>();
             var posAction = new InputAction("Position", binding: "<XRHMD>/centerEyePosition", expectedControlType: "Vector3");
@@ -119,7 +126,7 @@ namespace Nexora.Editor
             hubGo.transform.position = new Vector3(0f, -0.04f, 1.45f);
 
             var arEnv = rigGo.AddComponent<NexoraAREnvironment>();
-            arEnv.SetReferences(sessionGo.GetComponent<ARSession>(), origin, camMgr, camBg, planeMgr, anchorMgr, raycastMgr, hubGo.transform);
+            arEnv.SetReferences(sessionGo.GetComponent<ARSession>(), origin, camMgr, camBg, planeMgr, anchorMgr, raycastMgr, hubGo.transform, occMgr, UnityEngine.Object.FindAnyObjectByType<Light>());
 
             var gestures = rigGo.AddComponent<SpatialGestureController>();
             gestures.SetTargetCamera(cam);
@@ -204,7 +211,7 @@ namespace Nexora.Editor
             long bytes = new FileInfo(outputApk).Length;
             Debug.Log($"[NEXORA Build] SUCCESS! APK created: {outputApk} ({bytes / (1024f * 1024f):F2} MB) in {summary.totalTime.TotalSeconds:F1}s.");
 
-            // Mirror APK into repo-root Builds/Android/NEXORA-XR-alpha.apk as well so both paths exist
+            // Mirror APK into repo-root Builds/Android/NEXORA-XR.apk as well so both paths exist
             string repoRoot = Path.GetFullPath(Path.Combine(projectRoot, ".."));
             string repoApk = Path.Combine(repoRoot, RelativeApkPath.Replace('/', Path.DirectorySeparatorChar));
             if (!string.Equals(outputApk, repoApk, StringComparison.OrdinalIgnoreCase))

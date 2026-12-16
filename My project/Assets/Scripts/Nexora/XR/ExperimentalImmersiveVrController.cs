@@ -50,6 +50,13 @@ namespace Nexora.XR
         private TextMeshProUGUI _ipdBadge;
         private TextMeshProUGUI _distBadge;
         private TextMeshProUGUI _domeBtnLabel;
+        private GameObject _safetyBanner;
+        private UnityEngine.UI.Image _leftGazeDot;
+        private UnityEngine.UI.Image _rightGazeDot;
+        private UnityEngine.UI.Button _gazeTargetBtn;
+        private float _gazeDwellTimer;
+        private readonly System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult> _gazeHits = new System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult>(6);
+        private UnityEngine.EventSystems.PointerEventData _gazePtr;
 
         private bool _isVrActive;
         private DomeSourceMode _domeMode = DomeSourceMode.DeepSpaceNebula360;
@@ -102,6 +109,7 @@ namespace Nexora.XR
                 if (_arMainCamera != null) _arMainCamera.enabled = false;
                 _vrRoot.SetActive(true);
                 _vrOverlayCanvas.SetActive(true);
+                if (_safetyBanner != null) _safetyBanner.SetActive(true);
                 RecenterHeadOrientation();
                 ApplyLensAndIpdSettings();
                 RefreshDomeTexture();
@@ -174,6 +182,61 @@ namespace Nexora.XR
             {
                 _domeSphere.transform.position = _headPivot.position;
             }
+
+            UpdateHeadGazeSelection();
+        }
+
+        private void UpdateHeadGazeSelection()
+        {
+            if (_headPivot == null || _leftEyeCam == null || UnityEngine.EventSystems.EventSystem.current == null) return;
+            Vector3 centerOrigin = _headPivot.position;
+            Vector3 forwardPoint = centerOrigin + _headPivot.forward * 1.45f;
+            Vector3 screenPt = _leftEyeCam.WorldToScreenPoint(forwardPoint);
+            if (screenPt.z <= 0.1f) { _gazeTargetBtn = null; _gazeDwellTimer = 0f; UpdateGazeVisual(0f); return; }
+
+            // Map left-eye texture coords onto world screen canvas coords if raycast hits a button in 3D view
+            _gazePtr ??= new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
+            _gazePtr.position = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            _gazeHits.Clear();
+
+            Ray gazeRay = new Ray(centerOrigin, _headPivot.forward);
+            UnityEngine.UI.Button nextBtn = null;
+            if (Physics.Raycast(gazeRay, out RaycastHit hit, 8f))
+            {
+                // Project world hit to buttons inside hit spatial window
+                var buttons = hit.collider.GetComponentsInChildren<UnityEngine.UI.Button>(false);
+                float bestDist = 0.08f;
+                foreach (var b in buttons)
+                {
+                    if (!b.interactable) continue;
+                    float d = Vector3.Distance(b.transform.position, hit.point);
+                    if (d < bestDist) { bestDist = d; nextBtn = b; }
+                }
+            }
+
+            if (nextBtn == null || nextBtn != _gazeTargetBtn)
+            {
+                _gazeTargetBtn = nextBtn;
+                _gazeDwellTimer = 0f;
+            }
+            else
+            {
+                _gazeDwellTimer += Time.unscaledDeltaTime;
+                if (_gazeDwellTimer >= 1.15f)
+                {
+                    _gazeDwellTimer = -0.6f; // refractory delay after dwell click
+                    nextBtn.onClick?.Invoke();
+                }
+            }
+            UpdateGazeVisual(nextBtn != null ? Mathf.Clamp01(_gazeDwellTimer / 1.15f) : 0f);
+        }
+
+        private void UpdateGazeVisual(float progress)
+        {
+            Color col = progress > 0.05f ? Color.Lerp(NexoraTheme.AccentCyan, NexoraTheme.AccentEmerald, progress) : new Color(0.75f, 0.90f, 1f, 0.55f);
+            float scale = 1f + progress * 0.45f;
+            if (_leftGazeDot != null) { _leftGazeDot.color = col; _leftGazeDot.rectTransform.localScale = Vector3.one * scale; }
+            if (_rightGazeDot != null) { _rightGazeDot.color = col; _rightGazeDot.rectTransform.localScale = Vector3.one * scale; }
         }
 
         private static bool TrySampleRawDeviceAttitude(out Quaternion attitude)
@@ -375,6 +438,28 @@ namespace Nexora.XR
             dImg.color = new Color(0.02f, 0.03f, 0.06f, 0.95f);
             dImg.raycastTarget = false;
 
+            // Stereoscopic Gaze Reticle Dots (center of each eye viewport)
+            _leftGazeDot = CreateEyeReticle(leftGo.transform, "LeftGazeDot");
+            _rightGazeDot = CreateEyeReticle(rightGo.transform, "RightGazeDot");
+
+            // Seated-Use VR Safety Notice Banner
+            _safetyBanner = WindowChromeFactory.CreateUIObject("VrSafetyNotice", _vrOverlayCanvas.transform);
+            var sRt = _safetyBanner.GetComponent<RectTransform>();
+            sRt.anchorMin = new Vector2(0.18f, 1f); sRt.anchorMax = new Vector2(0.82f, 1f); sRt.pivot = new Vector2(0.5f, 1f);
+            sRt.offsetMin = new Vector2(0f, -58f); sRt.offsetMax = new Vector2(0f, -12f);
+            var sBg = _safetyBanner.AddComponent<UnityEngine.UI.Image>();
+            sBg.sprite = _sprites.GlassPill; sBg.type = UnityEngine.UI.Image.Type.Sliced;
+            sBg.color = new Color(0.08f, 0.11f, 0.22f, 0.88f);
+            var sTmp = WindowChromeFactory.CreateTMP("SafetyText", _safetyBanner.transform,
+                "Experimental SBS VR Mode · Seated use recommended · Remain aware of your surroundings · Gaze-hold to click",
+                12, FontStyles.Bold, NexoraTheme.AccentAmber, TextAlignmentOptions.MidlineLeft);
+            WindowChromeFactory.StretchFull(sTmp.gameObject, new Vector2(18f, 0f), new Vector2(-104f, 0f));
+            sTmp.raycastTarget = false;
+            var dismissBtn = WindowChromeFactory.CreateGlassButton(_safetyBanner.transform, _sprites, _audio, "DismissSafety", "OK", NexoraTheme.ButtonNormal, 12, () => _safetyBanner.SetActive(false));
+            var dBtnRt = dismissBtn.GetComponent<RectTransform>();
+            dBtnRt.anchorMin = new Vector2(1f, 0.5f); dBtnRt.anchorMax = new Vector2(1f, 0.5f); dBtnRt.pivot = new Vector2(1f, 0.5f);
+            dBtnRt.anchoredPosition = new Vector2(-12f, 0f); dBtnRt.sizeDelta = new Vector2(76f, 30f);
+
             // Bottom VR Controls Dock
             var bar = WindowChromeFactory.CreateUIObject("VrControlBar", _vrOverlayCanvas.transform);
             var bRt = bar.GetComponent<RectTransform>();
@@ -416,6 +501,20 @@ namespace Nexora.XR
             WindowChromeFactory.CreateGlassButton(bar.transform, _sprites, _audio, "DistPlus", "Lens+", NexoraTheme.ButtonNormal, 13, () => SetDistortionK1(_distortionK1 + 0.04f));
 
             WindowChromeFactory.CreateGlassButton(bar.transform, _sprites, _audio, "ExitVrBtn", "Exit VR -> AR", new Color(0.62f, 0.20f, 0.28f, 0.94f), 14, () => SetVrActive(false));
+        }
+
+        private UnityEngine.UI.Image CreateEyeReticle(Transform parent, string name)
+        {
+            var go = WindowChromeFactory.CreateUIObject(name, parent);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(10f, 10f);
+            var img = go.AddComponent<UnityEngine.UI.Image>();
+            if (_sprites != null) img.sprite = _sprites.Circle;
+            img.color = new Color(0.75f, 0.90f, 1f, 0.55f);
+            img.raycastTarget = false;
+            return img;
         }
 
         private void ApplyLensAndIpdSettings()

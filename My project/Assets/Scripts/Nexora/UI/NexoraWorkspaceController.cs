@@ -28,7 +28,7 @@ namespace Nexora.UI
         [SerializeField] private List<VideoClip> bundledMediaClips = new List<VideoClip>();
 
         private readonly Dictionary<string, SpatialWindow> _windows = new Dictionary<string, SpatialWindow>();
-        private static readonly string[] AppCycleOrder = { "media", "gallery", "docs", "notes", "whiteboard", "models", "calc", "clock", "settings" };
+        private static readonly string[] AppCycleOrder = { "media", "gallery", "docs", "notes", "whiteboard", "models", "calc", "clock", "browser", "settings" };
         private int _appCycleIndex;
         private ProceduralGlassSprites _sprites;
         private NexoraAudioSynth _audio;
@@ -43,15 +43,22 @@ namespace Nexora.UI
         private ModelViewerApp _modelViewerApp;
         private CalculatorApp _calculatorApp;
         private ClockApp _clockApp;
+        private SpatialBrowserApp _browserApp;
         private SettingsApp _settingsApp;
+        private NexoraAutonomousAgent _autonomousAgent;
+        private NexoraVoiceCommandController _voiceController;
 
         private GameObject _hudRestoreOverlay;
         private CanvasGroup _topBrandGroup;
         private UnityEngine.UI.Image _statusDot;
         private TextMeshProUGUI _statusHeaderText;
+        private TextMeshProUGUI _voiceBtnLabel;
+        private UnityEngine.UI.Image _voiceBtnBg;
         private bool _hudVisible = true;
         private bool _mediaCinemaActive;
         private int _nextSortOrder = 20;
+
+        public Transform SpatialHubTransform => spatialHub;
 
         private void Awake()
         {
@@ -76,6 +83,11 @@ namespace Nexora.UI
             handTracker.BindFrameProvider(cpuBridge);
             handRouter.RegisterProvider(handTracker);
             handRouter.BindWorkspace(this);
+
+            _autonomousAgent = GetComponent<NexoraAutonomousAgent>() ?? gameObject.AddComponent<NexoraAutonomousAgent>();
+            _voiceController = GetComponent<NexoraVoiceCommandController>() ?? gameObject.AddComponent<NexoraVoiceCommandController>();
+            _voiceController.Initialize(ExecuteVoiceCommand);
+            _voiceController.StatusUpdated += OnVoiceStatusUpdated;
 
             BuildSpatialWorkspace();
         }
@@ -268,6 +280,7 @@ namespace Nexora.UI
                     ("models", "3D Models", "Interactive 3D & AR spawn", new Color(0.66f, 0.56f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("models"))),
                     ("calc", "Calculator", "Scientific & tape math", NexoraTheme.AccentAmber, (System.Action)(() => OpenOrToggleWindow("calc"))),
                     ("clock", "Clock & Cal", "Clock, timer & calendar", NexoraTheme.AccentPurple, (System.Action)(() => OpenOrToggleWindow("clock"))),
+                    ("browser", "Spatial Web", "Secure external browser", new Color(0.32f, 0.72f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("browser"))),
                     ("settings", "Settings", "Distance, glass & AR prefs", NexoraTheme.TextPrimary, (System.Action)(() => OpenOrToggleWindow("settings"))),
                 },
                 () => arEnvironment?.DropAnchorAtScreenCenter(),
@@ -374,6 +387,16 @@ namespace Nexora.UI
             _clockApp.BuildUI(clockChrome.ContentRoot, _sprites, _audio);
             RegisterWindow(clockChrome.Window, cam);
 
+            var browserPos = new Vector3(0.08f, 0.05f, -0.24f);
+            var browserChrome = WindowChromeFactory.CreateWindow(
+                spatialHub, _sprites, _audio, "browser", "Spatial Browser",
+                new Vector2(640f, 450f), 0.00095f,
+                browserPos, ArcFacing(browserPos),
+                startOpen: false, allowClose: true);
+            _browserApp = browserChrome.Window.gameObject.AddComponent<SpatialBrowserApp>();
+            _browserApp.BuildUI(browserChrome.ContentRoot, _sprites, _audio);
+            RegisterWindow(browserChrome.Window, cam);
+
             var setPos = new Vector3(0.31f, 0.04f, -0.23f);
             var setChrome = WindowChromeFactory.CreateWindow(
                 spatialHub, _sprites, _audio, "settings", "NEXORA XR Settings",
@@ -395,7 +418,9 @@ namespace Nexora.UI
                 () => ArrangeSmartGrid(),
                 SaveCurrentWorkspaceLayout,
                 ToggleExperimentalVrMode,
-                handRouter);
+                handRouter,
+                tier => _autonomousAgent?.ApplyGraphicsTier(tier),
+                ClearAllLocalUserData);
             RegisterWindow(setChrome.Window, cam);
 
             // 5. Bottom Curved Application Dock
@@ -416,12 +441,24 @@ namespace Nexora.UI
                     ("models", "3D", new Color(0.66f, 0.56f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("models"))),
                     ("calc", "Calc", NexoraTheme.AccentAmber, (System.Action)(() => OpenOrToggleWindow("calc"))),
                     ("clock", "Clock", NexoraTheme.AccentPurple, (System.Action)(() => OpenOrToggleWindow("clock"))),
+                    ("browser", "Web", new Color(0.32f, 0.72f, 0.98f, 1f), (System.Action)(() => OpenOrToggleWindow("browser"))),
                     ("settings", "Settings", NexoraTheme.TextPrimary, (System.Action)(() => OpenOrToggleWindow("settings"))),
                     ("recenter", "Recenter", NexoraTheme.AccentCyan, (System.Action)(() => arEnvironment?.RecenterWorkspace())),
                     ("hud", "Hide UI", NexoraTheme.TextSecondary, (System.Action)ToggleHudVisibility),
                 });
 
             vrController?.Configure(cam, spatialHub, _mediaApp?.OutputTexture, _sprites, _audio);
+            _autonomousAgent?.Initialize(arEnvironment, this, cpuBridge, _windows.Values);
+            if (_autonomousAgent != null)
+            {
+                _autonomousAgent.HintChanged += (msg, _) =>
+                {
+                    if (_statusHeaderText != null && Application.isEditor == false && !arEnvironment.IsTracking)
+                    {
+                        _statusHeaderText.text = msg;
+                    }
+                };
+            }
             ApplyGlassOpacityToAll(NexoraTheme.DefaultGlassOpacity);
             ApplyScaleToAll(NexoraTheme.DefaultWorkspaceScale);
             arEnvironment?.SetWorkspaceDistance(NexoraTheme.DefaultWorkspaceDistance);
@@ -484,8 +521,84 @@ namespace Nexora.UI
             brandText.raycastTarget = false;
 
             _statusHeaderText = WindowChromeFactory.CreateTMP("ArStatusTag", topGo.transform, "6DoF Ready", 14, FontStyles.Bold, NexoraTheme.AccentCyan, TextAlignmentOptions.MidlineRight);
-            WindowChromeFactory.StretchFull(_statusHeaderText.gameObject, new Vector2(400f, 0f), new Vector2(-24f, 0f));
+            WindowChromeFactory.StretchFull(_statusHeaderText.gameObject, new Vector2(400f, 0f), new Vector2(-106f, 0f));
             _statusHeaderText.raycastTarget = false;
+
+            var micBtn = WindowChromeFactory.CreateGlassButton(topGo.transform, _sprites, _audio, "VoiceMicBtn", "Mic", NexoraTheme.ButtonNormal, 13, () => _voiceController?.ToggleListening());
+            var micRt = micBtn.GetComponent<RectTransform>();
+            micRt.anchorMin = new Vector2(1f, 0.5f); micRt.anchorMax = new Vector2(1f, 0.5f); micRt.pivot = new Vector2(1f, 0.5f);
+            micRt.anchoredPosition = new Vector2(-18f, 0f); micRt.sizeDelta = new Vector2(78f, 36f);
+            _voiceBtnBg = micBtn.GetComponent<UnityEngine.UI.Image>();
+            _voiceBtnLabel = micBtn.GetComponentInChildren<TextMeshProUGUI>();
+        }
+
+        private void OnVoiceStatusUpdated(string state, string detail)
+        {
+            bool listening = state == "LISTENING" || state == "SPEAKING";
+            if (_voiceBtnBg != null) _voiceBtnBg.color = listening ? new Color(0.14f, 0.62f, 0.44f, 0.96f) : NexoraTheme.ButtonNormal;
+            if (_voiceBtnLabel != null) _voiceBtnLabel.text = listening ? "Live" : "Mic";
+            if (_statusHeaderText != null && !string.IsNullOrEmpty(detail))
+            {
+                _statusHeaderText.text = detail;
+            }
+        }
+
+        public bool ExecuteVoiceCommand(string cmd)
+        {
+            switch (cmd)
+            {
+                case "open_notes": FocusOrOpenWindow("notes"); return true;
+                case "open_media": FocusOrOpenWindow("media"); return true;
+                case "open_calc": FocusOrOpenWindow("calc"); return true;
+                case "open_whiteboard": FocusOrOpenWindow("whiteboard"); return true;
+                case "open_gallery": FocusOrOpenWindow("gallery"); return true;
+                case "open_docs": FocusOrOpenWindow("docs"); return true;
+                case "open_models": FocusOrOpenWindow("models"); return true;
+                case "open_clock": FocusOrOpenWindow("clock"); return true;
+                case "open_browser": FocusOrOpenWindow("browser"); return true;
+                case "open_settings": FocusOrOpenWindow("settings"); return true;
+                case "close_window":
+                    foreach (var kv in _windows)
+                    {
+                        if (kv.Key != "media" && kv.Key != "launcher" && kv.Key != "diagnostics" && kv.Value.IsOpen)
+                        {
+                            kv.Value.CloseWindow();
+                            return true;
+                        }
+                    }
+                    return true;
+                case "increase_screen":
+                    if (_windows.TryGetValue("media", out var mUp)) mUp.StepScale(0.18f);
+                    return true;
+                case "decrease_screen":
+                    if (_windows.TryGetValue("media", out var mDn)) mDn.StepScale(-0.18f);
+                    return true;
+                case "recenter": arEnvironment?.RecenterWorkspace(); return true;
+                case "arrange": ArrangeSmartGrid(); return true;
+                case "play_video": _mediaApp?.SetPlaying(true); return true;
+                case "pause_video": _mediaApp?.SetPlaying(false); return true;
+                case "hide_hud": SetHudVisible(false); return true;
+                case "show_hud": SetHudVisible(true); return true;
+                default: return false;
+            }
+        }
+
+        public void ClearAllLocalUserData()
+        {
+            WorkspaceLayoutStore.DeleteSavedLayout();
+            string[] files = { "nexora_notes.json", "nexora_events.json", "nexora_workspace_layout.json" };
+            foreach (string fn in files)
+            {
+                try
+                {
+                    string p = System.IO.Path.Combine(Application.persistentDataPath, fn);
+                    if (System.IO.File.Exists(p)) System.IO.File.Delete(p);
+                }
+                catch { }
+            }
+            PlayerPrefs.DeleteAll();
+            PlayerPrefs.Save();
+            ResetSpatialWorkspace();
         }
 
         private void BuildHudRestoreOverlay()
@@ -521,7 +634,10 @@ namespace Nexora.UI
             win.StateChanged += (_, _) => SyncAllWindowStates();
             win.DragEnded += w =>
             {
-                WorkspaceLayoutStore.TrySnapWindowPose(w, _windows.Values);
+                if (!WorkspaceLayoutStore.TrySnapWindowPose(w, _windows.Values))
+                {
+                    _autonomousAgent?.ResolveOpenWindowOverlaps();
+                }
                 SaveCurrentWorkspaceLayout();
             };
             _windows[win.WindowId] = win;

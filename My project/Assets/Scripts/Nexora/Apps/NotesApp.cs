@@ -80,8 +80,12 @@ namespace Nexora.Apps
         private readonly List<GameObject> _sidebarButtons = new List<GameObject>();
 
         private Transform _sidebarContent;
+        private TMP_InputField _searchInput;
         private TMP_InputField _titleInput;
         private TMP_InputField _bodyInput;
+        private ProceduralGlassSprites _sprites;
+        private NexoraAudioSynth _audio;
+        private string _searchFilter = string.Empty;
         private TextMeshProUGUI _statusText;
         private string _storagePath;
         private int _selectedIndex;
@@ -91,6 +95,8 @@ namespace Nexora.Apps
 
         public void BuildUI(RectTransform contentRoot, ProceduralGlassSprites sprites, NexoraAudioSynth audio)
         {
+            _sprites = sprites;
+            _audio = audio;
             _storagePath = Path.Combine(Application.persistentDataPath, "nexora_notes.json");
             LoadPersistedNotes();
 
@@ -140,9 +146,23 @@ namespace Nexora.Apps
                 RefreshListAndEditor(sprites, audio);
             });
 
+            // Search Notes Bar
+            _searchInput = CreateInputField(sideCard.transform, sprites, "SearchInput", "Filter notes...", 13, FontStyles.Normal, singleLine: true);
+            var srchRect = _searchInput.GetComponent<RectTransform>();
+            srchRect.anchorMin = new Vector2(0f, 1f);
+            srchRect.anchorMax = new Vector2(1f, 1f);
+            srchRect.pivot = new Vector2(0.5f, 1f);
+            srchRect.offsetMin = new Vector2(8f, -86f);
+            srchRect.offsetMax = new Vector2(-8f, -54f);
+            _searchInput.onValueChanged.AddListener(q =>
+            {
+                _searchFilter = q ?? string.Empty;
+                RefreshListAndEditor(_sprites, _audio);
+            });
+
             // ScrollView (ScrollRect -> Viewport (Image + RectMask2D) -> Content (VerticalLayoutGroup + ContentSizeFitter))
             var scrollGo = WindowChromeFactory.CreateUIObject("NotesScrollView", sideCard.transform);
-            WindowChromeFactory.StretchFull(scrollGo, new Vector2(8f, 8f), new Vector2(-8f, -54f));
+            WindowChromeFactory.StretchFull(scrollGo, new Vector2(8f, 8f), new Vector2(-8f, -92f));
             var scroll = scrollGo.AddComponent<ScrollRect>();
             scroll.horizontal = false;
             scroll.vertical = true;
@@ -246,6 +266,12 @@ namespace Nexora.Apps
             {
                 int idx = i;
                 var note = _store.Notes[i];
+                if (!string.IsNullOrWhiteSpace(_searchFilter))
+                {
+                    bool hitTitle = !string.IsNullOrEmpty(note.title) && note.title.IndexOf(_searchFilter, StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool hitBody = !string.IsNullOrEmpty(note.body) && note.body.IndexOf(_searchFilter, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!hitTitle && !hitBody) continue;
+                }
                 Color col = idx == _selectedIndex ? new Color(0.18f, 0.42f, 0.68f, 0.92f) : NexoraTheme.ButtonNormal;
                 var btn = WindowChromeFactory.CreateGlassButton(_sidebarContent, sprites, audio, $"NoteRow_{i}", note.title, col, 13, () =>
                 {

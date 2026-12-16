@@ -14,10 +14,13 @@ namespace Nexora.Input
         None,
         Pointing,
         Pinch,
+        DoublePinch,
         OpenPalm,
         ClosedFist,
         SwipeLeft,
-        SwipeRight
+        SwipeRight,
+        SwipeUp,
+        SwipeDown
     }
 
     public struct HandFrameData

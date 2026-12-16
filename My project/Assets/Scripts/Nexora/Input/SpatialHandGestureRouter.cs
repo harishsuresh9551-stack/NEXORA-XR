@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.EnhancedTouch;
 using UnityEngine.UI;
+using Nexora.Apps;
 using Nexora.Core;
 using Nexora.Spatial;
 using Nexora.UI;
@@ -28,6 +29,8 @@ namespace Nexora.Input
         private ISpatialInteractable _hovered;
         private ISpatialInteractable _grabbed;
         private SpatialWindow _focusedWindow;
+        private WhiteboardApp _activeAirBoard;
+        private WhiteboardDrawingSurface _activeAirBoardSurface;
         private bool _draggingWindow;
         private bool _pinchStartedOnUi;
 
@@ -132,6 +135,14 @@ namespace Nexora.Input
             {
                 _workspace?.CycleActiveApplication(gesture.SwipeDirection);
             }
+            if (gesture.VerticalSwipeDirection != 0)
+            {
+                ApplyVerticalScrollAt(screenPos, gesture.VerticalSwipeDirection);
+            }
+            if (gesture.DoublePinchTriggered)
+            {
+                TriggerSecondaryActionAt(screenPos);
+            }
 
             // Dual-handed pinch scale & two-handed rotation on focused/hovered window
             if (gesture.DualPinching)
@@ -155,13 +166,26 @@ namespace Nexora.Input
             {
                 TryBeginAirInteraction(screenPos, ray);
             }
+            else if (gesture.IsPinching && _activeAirBoard != null && _activeAirBoardSurface != null)
+            {
+                if (_activeAirBoardSurface.TryScreenPointToUv(screenPos, Camera.main, out Vector2 uv))
+                {
+                    _activeAirBoard.MoveStrokeUv(uv);
+                }
+            }
             else if (gesture.IsPinching && _draggingWindow && _grabbed != null)
             {
                 _grabbed.UpdateSpatialDrag(ray, SpatialInteractionKind.Move);
             }
             else if (gesture.PinchUp)
             {
-                if (_pinchStartedOnUi)
+                if (_activeAirBoard != null)
+                {
+                    _activeAirBoard.EndStrokeUv();
+                    _activeAirBoard = null;
+                    _activeAirBoardSurface = null;
+                }
+                else if (_pinchStartedOnUi)
                 {
                     FireUiClickAt(screenPos);
                 }
@@ -186,6 +210,20 @@ namespace Nexora.Input
                 if (_uiHits.Count > 0)
                 {
                     GameObject hitGo = _uiHits[0].gameObject;
+
+                    // Support real-time air drawing with pinch + move over Whiteboard surface
+                    var drawSurface = hitGo.GetComponentInParent<WhiteboardDrawingSurface>();
+                    var wb = hitGo.GetComponentInParent<WhiteboardApp>();
+                    if (drawSurface != null && wb != null && drawSurface.TryScreenPointToUv(screenPos, Camera.main, out Vector2 uv))
+                    {
+                        _activeAirBoardSurface = drawSurface;
+                        _activeAirBoard = wb;
+                        _activeAirBoard.BeginStrokeUv(uv);
+                        var wbWin = hitGo.GetComponentInParent<SpatialWindow>();
+                        if (wbWin != null) _focusedWindow = wbWin;
+                        return;
+                    }
+
                     var dragHandle = hitGo.GetComponentInParent<SpatialDragHandle>();
                     if (dragHandle != null && dragHandle.TargetWindow != null)
                     {
@@ -250,6 +288,50 @@ namespace Nexora.Input
             }
         }
 
+        private void ApplyVerticalScrollAt(Vector2 screenPos, int direction)
+        {
+            if (EventSystem.current == null) return;
+            _pointerData ??= new PointerEventData(EventSystem.current);
+            _pointerData.position = screenPos;
+            _uiHits.Clear();
+            EventSystem.current.RaycastAll(_pointerData, _uiHits);
+
+            ScrollRect sr = null;
+            if (_uiHits.Count > 0) sr = _uiHits[0].gameObject.GetComponentInParent<ScrollRect>();
+            if (sr == null && _focusedWindow != null) sr = _focusedWindow.GetComponentInChildren<ScrollRect>(false);
+            if (sr != null && sr.vertical)
+            {
+                sr.verticalNormalizedPosition = Mathf.Clamp01(sr.verticalNormalizedPosition + direction * 0.25f);
+            }
+        }
+
+        private void TriggerSecondaryActionAt(Vector2 screenPos)
+        {
+            SpatialWindow target = _focusedWindow ?? (_hovered as SpatialWindow);
+            if (target == null && EventSystem.current != null)
+            {
+                _pointerData ??= new PointerEventData(EventSystem.current);
+                _pointerData.position = screenPos;
+                _uiHits.Clear();
+                EventSystem.current.RaycastAll(_pointerData, _uiHits);
+                if (_uiHits.Count > 0) target = _uiHits[0].gameObject.GetComponentInParent<SpatialWindow>();
+            }
+            if (target == null) return;
+
+            if (target.WindowId == "media")
+            {
+                _workspace?.ToggleMediaCinemaMode();
+                return;
+            }
+            var modelViewer = target.GetComponent<ModelViewerApp>();
+            if (modelViewer != null)
+            {
+                modelViewer.ToggleWireframe();
+                return;
+            }
+            target.StepScale(target.UserScale > 1.20f ? -0.25f : 0.25f);
+        }
+
         private void EndDragOnly()
         {
             if (_grabbed != null)
@@ -264,6 +346,12 @@ namespace Nexora.Input
         {
             EndDragOnly();
             _pinchStartedOnUi = false;
+            if (_activeAirBoard != null)
+            {
+                _activeAirBoard.EndStrokeUv();
+                _activeAirBoard = null;
+                _activeAirBoardSurface = null;
+            }
             if (_hovered != null)
             {
                 _hovered.SetHoverHighlight(false);

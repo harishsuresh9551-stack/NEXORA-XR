@@ -229,7 +229,8 @@ namespace Nexora.UI
             string label,
             Color baseColor,
             float fontSize,
-            UnityEngine.Events.UnityAction onClick)
+            UnityEngine.Events.UnityAction onClick,
+            bool singleLineAutoSize = false)
         {
             var go = CreateUIObject(name, parent);
             var img = go.AddComponent<UnityEngine.UI.Image>();
@@ -246,7 +247,14 @@ namespace Nexora.UI
             });
 
             var tmp = CreateTMP("Label", go.transform, label, fontSize, FontStyles.Bold, NexoraTheme.TextPrimary, TextAlignmentOptions.Center);
-            StretchFull(tmp.gameObject, new Vector2(8f, 4f), new Vector2(-8f, -4f));
+            StretchFull(tmp.gameObject, new Vector2(6f, 4f), new Vector2(-6f, -4f));
+            if (singleLineAutoSize)
+            {
+                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                tmp.enableAutoSizing = true;
+                tmp.fontSizeMin = 9f;
+                tmp.fontSizeMax = fontSize;
+            }
             tmp.raycastTarget = false;
             return btn;
         }

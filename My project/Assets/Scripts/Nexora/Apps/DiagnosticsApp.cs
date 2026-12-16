@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
 using TMPro;
@@ -173,7 +174,9 @@ namespace Nexora.Apps
                 string reason = _arEnv.NotTrackingReason == UnityEngine.XR.ARSubsystems.NotTrackingReason.None
                     ? "OK"
                     : _arEnv.NotTrackingReason.ToString();
-                _trackingText.text = $"AR State: {_arEnv.SessionState}\n6DoF Reason: {reason}";
+                int qPct = Mathf.RoundToInt(_arEnv.GetTrackingQualityScore() * 100f);
+                string depthTag = _arEnv.HasEnvironmentDepthSupport ? "Depth OK" : "No Depth";
+                _trackingText.text = $"AR: {_arEnv.SessionState} ({qPct}%) · {reason}\n{depthTag} · Light {_arEnv.EstimatedAmbientBrightness:0.0} ({_arEnv.EstimatedColorTemperature:0}K)";
             }
 
             if (_planesText != null)
@@ -189,16 +192,17 @@ namespace Nexora.Apps
 
             if (_hardwareText != null)
             {
-                string battery = SystemInfo.batteryLevel >= 0f ? $"{Mathf.RoundToInt(SystemInfo.batteryLevel * 100f)}%" : "N/A";
+                var tel = AndroidSystemBridge.Instance.QueryTelemetry();
+                string battery = tel.batteryPct >= 0 ? $"{tel.batteryPct}%" : "N/A";
+                long memMb = Profiler.GetTotalAllocatedMemoryLong() / (1024L * 1024L);
                 string inputName = _handRouter != null ? _handRouter.ActiveProviderName : "Touchscreen Direct";
-                long cpuFrames = _cpuBridge != null ? _cpuBridge.CpuFramesSampled : 0;
                 float bridgeFps = _cpuBridge != null ? _cpuBridge.MeasuredBridgeFps : 0f;
                 int hands = _handRouter != null ? _handRouter.DetectedHandCount : 0;
                 float inferMs = _handRouter != null ? _handRouter.InferenceLatencyMs : 0f;
                 string pose = _handRouter != null ? _handRouter.LastRecognizedPose.ToString() : "None";
                 _hardwareText.text = hands > 0
-                    ? $"Hand: {hands} ({pose}) · Infer: {inferMs:0.0}ms · Cam: {bridgeFps:0}Hz\n{SystemInfo.graphicsDeviceType} · {Screen.width}x{Screen.height} · Bat: {battery}"
-                    : $"Input: {inputName} · Cam: {cpuFrames} ({bridgeFps:0}Hz)\n{SystemInfo.graphicsDeviceType} · {Screen.width}x{Screen.height} · Bat: {battery}";
+                    ? $"Hands: {hands} ({pose}) · Infer: {inferMs:0.0}ms · {bridgeFps:0}Hz\nMem: {memMb}MB · Bat: {battery} · Therm: {tel.thermalStatus}"
+                    : $"Input: {inputName} ({bridgeFps:0}Hz)\nMem: {memMb}MB · {SystemInfo.graphicsDeviceType} · Bat: {battery}";
             }
         }
 

@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using Unity.XR.CoreUtils;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management.Metadata;
 using UnityEngine;
@@ -107,6 +108,7 @@ namespace Nexora.Tests
             Assert.IsTrue(mobileRenderer.rendererFeatures.Any(f => f is ARBackgroundRendererFeature), "Mobile_Renderer must contain ARBackgroundRendererFeature.");
             Assert.IsFalse(PlayerSettings.allowedAutorotateToPortrait, "Landscape fullscreen mode must disable portrait autorotation.");
             Assert.AreEqual(AndroidSdkVersions.AndroidApiLevel26, PlayerSettings.Android.minSdkVersion);
+            Assert.AreEqual("com.harish.nexoraxr", PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android));
         }
 
         [Test]
@@ -119,6 +121,7 @@ namespace Nexora.Tests
             Assert.IsNotNull(Object.FindAnyObjectByType<XROrigin>(), "XROrigin required.");
             Assert.IsNotNull(Object.FindAnyObjectByType<ARCameraManager>(), "ARCameraManager required.");
             Assert.IsNotNull(Object.FindAnyObjectByType<ARCameraBackground>(), "ARCameraBackground required.");
+            Assert.IsNotNull(Object.FindAnyObjectByType<AROcclusionManager>(), "AROcclusionManager required.");
             Assert.IsNotNull(Object.FindAnyObjectByType<ARPlaneManager>(), "ARPlaneManager required.");
             Assert.IsNotNull(Object.FindAnyObjectByType<ARAnchorManager>(), "ARAnchorManager required.");
             Assert.IsNotNull(Object.FindAnyObjectByType<NexoraWorkspaceController>(), "NexoraWorkspaceController required.");
@@ -285,6 +288,63 @@ namespace Nexora.Tests
             FillHand(f.Hands[0], true, new Vector2(0.56f, 0.5f), false, true, false);
             var swipeOut = eval4.Evaluate(f);
             Assert.AreEqual(1, swipeOut.SwipeDirection);
+
+            // Vertical swipe up -> Scroll
+            var eval5 = new DualHandGestureEvaluator();
+            f.TimestampSeconds = 4.00;
+            FillHand(f.Hands[0], true, new Vector2(0.5f, 0.65f), false, true, false);
+            eval5.Evaluate(f);
+            f.TimestampSeconds = 4.12;
+            FillHand(f.Hands[0], true, new Vector2(0.5f, 0.42f), false, true, false);
+            var vSwipe = eval5.Evaluate(f);
+            Assert.AreEqual(1, vSwipe.VerticalSwipeDirection);
+
+            // Deliberate Double Pinch -> Secondary Action
+            var eval6 = new DualHandGestureEvaluator();
+            f.TimestampSeconds = 5.00; FillHand(f.Hands[0], true, new Vector2(0.5f, 0.5f), true, false, false); eval6.Evaluate(f);
+            f.TimestampSeconds = 5.06; eval6.Evaluate(f);
+            f.TimestampSeconds = 5.12; FillHand(f.Hands[0], true, new Vector2(0.5f, 0.5f), false, true, false); eval6.Evaluate(f);
+            f.TimestampSeconds = 5.20; FillHand(f.Hands[0], true, new Vector2(0.5f, 0.5f), true, false, false); eval6.Evaluate(f);
+            f.TimestampSeconds = 5.26; var dp = eval6.Evaluate(f);
+            Assert.IsTrue(dp.DoublePinchTriggered, "Deliberate double pinch should fire secondary action.");
+        }
+
+        [Test]
+        public void SimpleObjParser_ParsesAndNormalizesLocalMeshGeometry()
+        {
+            const string cubeSnippet =
+                "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\n" +
+                "v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n" +
+                "f 1 2 3 4\nf 5 6 7 8\n";
+            Mesh m = SimpleObjParser.ParseObjToMesh(cubeSnippet, "TestCube");
+            Assert.IsNotNull(m);
+            Assert.AreEqual(8, m.vertexCount);
+            Assert.GreaterOrEqual(m.triangles.Length, 12);
+            Assert.LessOrEqual(m.bounds.size.magnitude, 2.0f);
+            Object.DestroyImmediate(m);
+        }
+
+        [Test]
+        public void VoiceCommandController_DispatchesNormalizedCommands()
+        {
+            var go = new GameObject("VoiceTest");
+            try
+            {
+                var voice = go.AddComponent<NexoraVoiceCommandController>();
+                string executed = null;
+                voice.Initialize(cmd => { executed = cmd; return true; });
+                Assert.IsTrue(voice.ExecuteVoicePhrase("Open Whiteboard"));
+                Assert.AreEqual("open_whiteboard", executed);
+                Assert.IsTrue(voice.ExecuteVoicePhrase("Increase screen size"));
+                Assert.AreEqual("increase_screen", executed);
+                Assert.IsTrue(voice.ExecuteVoicePhrase("Hide interface"));
+                Assert.AreEqual("hide_hud", executed);
+                Assert.IsFalse(voice.ExecuteVoicePhrase("unmatched gibberish xyz"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
         }
 
         [Test]

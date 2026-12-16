@@ -37,10 +37,10 @@ namespace Nexora.Apps
 
             // Arrange curved floating pill pods along a smooth spatial arc (radius = 1.35m relative curvature)
             int count = items.Length;
-            float spacing = count > 8 ? 102f : 128f;
-            float podWidth = count > 8 ? 94f : 116f;
-            float podHeight = count > 8 ? 78f : 84f;
-            float fontSize = count > 8 ? 14f : 17f;
+            float spacing = count > 8 ? 93f : 128f;
+            float podWidth = count > 8 ? 85f : 116f;
+            float podHeight = count > 8 ? 76f : 84f;
+            float fontSize = count > 8 ? 13f : 17f;
             float totalWidth = (count - 1) * spacing;
 
             for (int i = 0; i < count; i++)

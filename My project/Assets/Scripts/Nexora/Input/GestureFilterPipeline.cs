@@ -164,12 +164,14 @@ namespace Nexora.Input
         public bool IsPinching;
         public bool PinchDown;
         public bool PinchUp;
+        public bool DoublePinchTriggered;
         public bool DualPinching;
         public float DualScaleRatioDelta;
         public float DualRotationDeltaDeg;
         public bool OpenPalmTriggered;
         public bool ClosedFistTriggered;
         public int SwipeDirection; // -1 = Left, +1 = Right, 0 = None
+        public int VerticalSwipeDirection; // -1 = Down, +1 = Up, 0 = None
         public RecognizedHandPose ActivePose;
         public float LastPrimaryPinchRatio;
     }
@@ -200,6 +202,9 @@ namespace Nexora.Input
         private bool _palmFired;
         private double _fistHoldStart = -1.0;
         private bool _fistFired;
+
+        private double _lastPinchDownTime = -10.0;
+        private Vector2 _lastPinchDownPtr;
 
         private Vector2 _prevSwipeAnchor;
         private double _prevSwipeTime = -1.0;
@@ -258,6 +263,18 @@ namespace Nexora.Input
                 {
                     _pinchConfirmed = true;
                     output.PinchDown = true;
+
+                    double sincePrev = t - _lastPinchDownTime;
+                    if (sincePrev >= 0.12 && sincePrev <= 0.52 && Vector2.Distance(smoothedPtr, _lastPinchDownPtr) < 0.09f)
+                    {
+                        output.DoublePinchTriggered = true;
+                        _lastPinchDownTime = -10.0;
+                    }
+                    else
+                    {
+                        _lastPinchDownTime = t;
+                        _lastPinchDownPtr = smoothedPtr;
+                    }
                 }
             }
             else if (!nextPinch0 && _pinchRaw)
@@ -307,6 +324,14 @@ namespace Nexora.Input
                 }
             }
             _dualPinchActive = false;
+
+            if (output.DoublePinchTriggered)
+            {
+                output.ActivePose = RecognizedHandPose.DoublePinch;
+                _palmHoldStart = -1.0;
+                _fistHoldStart = -1.0;
+                return output;
+            }
 
             if (output.IsPinching)
             {
@@ -380,6 +405,14 @@ namespace Nexora.Input
                     {
                         output.SwipeDirection = vx > 0f ? 1 : -1;
                         output.ActivePose = output.SwipeDirection > 0 ? RecognizedHandPose.SwipeRight : RecognizedHandPose.SwipeLeft;
+                        _lastSwipeTriggered = t;
+                        _prevSwipeAnchor = wristPtr;
+                        _prevSwipeTime = t;
+                    }
+                    else if (Mathf.Abs(vy) > 0.90f && Mathf.Abs(delta.y) > 0.12f && Mathf.Abs(vx) < Mathf.Abs(vy) * 0.55f)
+                    {
+                        output.VerticalSwipeDirection = vy > 0f ? 1 : -1;
+                        output.ActivePose = output.VerticalSwipeDirection > 0 ? RecognizedHandPose.SwipeUp : RecognizedHandPose.SwipeDown;
                         _lastSwipeTriggered = t;
                         _prevSwipeAnchor = wristPtr;
                         _prevSwipeTime = t;

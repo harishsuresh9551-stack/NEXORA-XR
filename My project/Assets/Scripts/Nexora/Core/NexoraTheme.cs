@@ -22,6 +22,10 @@ namespace Nexora.Core
         public const string PrefWindowSnap = "nexora.window_snap";
         public const string PrefVrIpdMm = "nexora.vr_ipd_mm";
         public const string PrefVrDistortionK1 = "nexora.vr_dist_k1";
+        public const string PrefDepthOcclusion = "nexora.depth_occlusion";
+        public const string PrefGraphicsTier = "nexora.graphics_tier";
+        public const string PrefAutonomousAssist = "nexora.autonomous_assist";
+        public const string PrefVoiceOfflineOnly = "nexora.voice_offline_only";
 
         public static readonly Color GlassDarkBase = new Color(0.050f, 0.070f, 0.130f, 0.85f);
         public static readonly Color GlassHeaderFill = new Color(0.085f, 0.115f, 0.210f, 0.90f);
@@ -44,7 +48,7 @@ namespace Nexora.Core
         public static readonly Color TextSecondary = new Color(0.72f, 0.80f, 0.94f, 0.92f);
         public static readonly Color TextMuted = new Color(0.55f, 0.64f, 0.80f, 0.85f);
 
-        public static float DefaultGlassOpacity => PlayerPrefs.GetFloat(PrefGlassOpacity, 0.86f);
+        public static float DefaultGlassOpacity => PlayerPrefs.GetFloat(PrefGlassOpacity, 0.90f);
         public static float DefaultWorkspaceScale => PlayerPrefs.GetFloat(PrefWorkspaceScale, 1.0f);
         public static float DefaultWorkspaceDistance => PlayerPrefs.GetFloat(PrefWorkspaceDistance, 1.45f);
         public static int DefaultTargetFps => PlayerPrefs.GetInt(PrefTargetFps, 60);
@@ -58,5 +62,9 @@ namespace Nexora.Core
         public static bool DefaultWindowSnap => PlayerPrefs.GetInt(PrefWindowSnap, 1) == 1;
         public static float DefaultVrIpdMm => PlayerPrefs.GetFloat(PrefVrIpdMm, 63.0f);
         public static float DefaultVrDistortionK1 => PlayerPrefs.GetFloat(PrefVrDistortionK1, 0.22f);
+        public static bool DefaultDepthOcclusion => PlayerPrefs.GetInt(PrefDepthOcclusion, 1) == 1;
+        public static int DefaultGraphicsTier => PlayerPrefs.GetInt(PrefGraphicsTier, 1); // 0=Eco, 1=Balanced, 2=High
+        public static bool DefaultAutonomousAssist => PlayerPrefs.GetInt(PrefAutonomousAssist, 1) == 1;
+        public static bool DefaultVoiceOfflineOnly => PlayerPrefs.GetInt(PrefVoiceOfflineOnly, 1) == 1;
     }
 }

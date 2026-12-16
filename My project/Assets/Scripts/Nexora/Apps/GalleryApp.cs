@@ -38,6 +38,10 @@ namespace Nexora.Apps
         private NexoraAudioSynth _audio;
         private int _currentIndex;
         private float _zoom = 1.0f;
+        private float _rotationDeg;
+        private bool _slideshowActive;
+        private float _slideshowTimer;
+        private TextMeshProUGUI _slideshowLabel;
 
         public int ImageCount => _entries.Count;
 
@@ -151,15 +155,74 @@ namespace Nexora.Apps
             ch.childForceExpandWidth = true;
             ch.childForceExpandHeight = true;
 
-            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "PrevImgBtn", "<< Prev", NexoraTheme.ButtonNormal, 14, () => StepImage(-1));
-            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "ZoomOutBtn", "Zoom -", NexoraTheme.ButtonNormal, 14, () => AdjustZoom(-0.35f));
-            var zoomBtn = WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "ZoomResetBtn", "100%", NexoraTheme.ButtonNormal, 14, () => SetZoom(1.0f));
+            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "PrevImgBtn", "<<", NexoraTheme.ButtonNormal, 14, () => StepImage(-1), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "ZoomOutBtn", "Z-", NexoraTheme.ButtonNormal, 13, () => AdjustZoom(-0.35f), singleLineAutoSize: true);
+            var zoomBtn = WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "ZoomResetBtn", "100%", NexoraTheme.ButtonNormal, 13, () => SetZoom(1.0f), singleLineAutoSize: true);
             _zoomLabel = zoomBtn.GetComponentInChildren<TextMeshProUGUI>();
-            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "ZoomInBtn", "Zoom +", NexoraTheme.ButtonNormal, 14, () => AdjustZoom(0.35f));
-            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "NextImgBtn", "Next >>", NexoraTheme.ButtonNormal, 14, () => StepImage(1));
-            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "RescanImgBtn", "Rescan", new Color(0.16f, 0.56f, 0.78f, 0.92f), 14, RequestPermissionAndScan);
+            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "ZoomInBtn", "Z+", NexoraTheme.ButtonNormal, 13, () => AdjustZoom(0.35f), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "RotateImgBtn", "Rot 90", NexoraTheme.ButtonNormal, 12, RotateImage90, singleLineAutoSize: true);
+            var ssBtn = WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "SlideshowBtn", "Slide OFF", NexoraTheme.ButtonNormal, 12, ToggleSlideshow, singleLineAutoSize: true);
+            _slideshowLabel = ssBtn.GetComponentInChildren<TextMeshProUGUI>();
+            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "NextImgBtn", ">>", NexoraTheme.ButtonNormal, 14, () => StepImage(1), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(ctrlRow.transform, sprites, audio, "PickImgBtn", "Pick", new Color(0.16f, 0.56f, 0.78f, 0.92f), 13, PickOrScanImages, singleLineAutoSize: true);
 
             ScanImages();
+        }
+
+        public void ToggleSlideshow()
+        {
+            _slideshowActive = !_slideshowActive;
+            _slideshowTimer = 0f;
+            if (_slideshowLabel != null) _slideshowLabel.text = _slideshowActive ? "Slide ON" : "Slide OFF";
+        }
+
+        public void RotateImage90()
+        {
+            _rotationDeg = (_rotationDeg + 90f) % 360f;
+            if (_previewRect != null) _previewRect.localRotation = Quaternion.Euler(0f, 0f, -_rotationDeg);
+        }
+
+        private void PickOrScanImages()
+        {
+            if (AndroidSystemBridge.Instance.IsNativePickerSupported)
+            {
+                AndroidSystemBridge.Instance.OpenSystemFilePicker("image/*", path =>
+                {
+                    if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                    {
+                        _entries.Insert(0, new GalleryEntry
+                        {
+                            Title = Path.GetFileNameWithoutExtension(path),
+                            SourceTag = "Picked Photo",
+                            FilePath = path,
+                            OwnsTexture = true
+                        });
+                        _currentIndex = 0;
+                        _rotationDeg = 0f;
+                        RebuildThumbnails();
+                        DisplayCurrentImage();
+                    }
+                    else
+                    {
+                        RequestPermissionAndScan();
+                    }
+                });
+            }
+            else
+            {
+                RequestPermissionAndScan();
+            }
+        }
+
+        private void Update()
+        {
+            if (!_slideshowActive || _entries.Count <= 1) return;
+            _slideshowTimer += Time.unscaledDeltaTime;
+            if (_slideshowTimer >= 3.5f)
+            {
+                _slideshowTimer = 0f;
+                StepImage(1);
+            }
         }
 
         public void RequestPermissionAndScan()
@@ -296,6 +359,8 @@ namespace Nexora.Apps
             if (_entries.Count == 0) return;
             _currentIndex = (_currentIndex + delta + _entries.Count) % _entries.Count;
             _zoom = 1.0f;
+            _rotationDeg = 0f;
+            if (_previewRect != null) _previewRect.localRotation = Quaternion.identity;
             RebuildThumbnails();
             DisplayCurrentImage();
         }

@@ -23,7 +23,7 @@ namespace Nexora.Tests.PlayMode
         {
             // When running PlayMode on Windows Editor without XR Simulation loader on Standalone,
             // ARFoundation managers emit benign warnings for each missing mobile XR subsystem.
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
                 LogAssert.Expect(LogType.Warning, new Regex(@"^No active UnityEngine\.XR\..*"));
             }
@@ -49,7 +49,7 @@ namespace Nexora.Tests.PlayMode
             Canvas.ForceUpdateCanvases();
 
             var windows = Object.FindObjectsByType<SpatialWindow>(FindObjectsInactive.Include);
-            Assert.GreaterOrEqual(windows.Length, 11, "Expected Media, Launcher, Diagnostics, Gallery, Docs, Notes, Whiteboard, Models, Calc, Clock, and Settings windows.");
+            Assert.GreaterOrEqual(windows.Length, 12, "Expected Media, Launcher, Diagnostics, Gallery, Docs, Notes, Whiteboard, Models, Calc, Clock, Browser, and Settings windows.");
 
             foreach (var win in windows)
             {
@@ -132,6 +132,24 @@ namespace Nexora.Tests.PlayMode
             controller.OpenOrToggleWindow("calc");
             yield return new WaitForSecondsRealtime(0.55f);
             CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-apps-open.png");
+            controller.OpenOrToggleWindow("notes");
+            controller.OpenOrToggleWindow("calc");
+
+            // Measure real PlayMode frame timing and memory allocation across 30 rendered frames
+            var perfWatch = System.Diagnostics.Stopwatch.StartNew();
+            for (int f = 0; f < 30; f++)
+            {
+                yield return null;
+            }
+            perfWatch.Stop();
+            double avgFrameMs = perfWatch.Elapsed.TotalMilliseconds / 30.0;
+            double approxFps = avgFrameMs > 0.0 ? 1000.0 / avgFrameMs : 0.0;
+            double totalAllocMb = UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / (1024.0 * 1024.0);
+            double gcHeapMb = System.GC.GetTotalMemory(false) / (1024.0 * 1024.0);
+            string perfLine = $"[NEXORA Perf] 30-frame avg={avgFrameMs:F2} ms ({approxFps:F1} FPS), TotalAllocated={totalAllocMb:F1} MB, ManagedHeap={gcHeapMb:F1} MB";
+            TestContext.Out.WriteLine(perfLine);
+            Assert.Greater(avgFrameMs, 0.0);
+            Assert.Greater(totalAllocMb, 0.0);
 
             // Exercise Clock & Calendar (with interactive Calendar tab open) + Settings side-by-side
             var clockApp = Object.FindAnyObjectByType<ClockApp>(FindObjectsInactive.Include);
@@ -145,6 +163,8 @@ namespace Nexora.Tests.PlayMode
             CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-clock-settings.png");
             controller.OpenOrToggleWindow("clock");
             controller.OpenOrToggleWindow("settings");
+            controller.OpenOrToggleWindow("notes");
+            controller.OpenOrToggleWindow("calc");
 
             // Verify Cinema mode toggle scales Media center and minimizes side panels cleanly
             media.ToggleCinema();
@@ -163,6 +183,30 @@ namespace Nexora.Tests.PlayMode
             yield return null;
             controller.SetHudVisible(true);
             yield return null;
+
+            // Exercise Spatial Browser, Voice Command execution, Model Wireframe, Gallery Slideshow, Whiteboard Redo, & Autonomous Assist
+            var browser = Object.FindAnyObjectByType<SpatialBrowserApp>(FindObjectsInactive.Include);
+            Assert.IsNotNull(browser);
+            browser.Navigate("https://github.com/harishsuresh9551-stack/NEXORA-XR", launchExternal: false);
+            Assert.AreEqual(1, browser.History.Count);
+            controller.OpenOrToggleWindow("browser");
+            yield return new WaitForSecondsRealtime(0.45f);
+            CaptureCameraToTempPng(cam, 1920, 1080, "Logs/UIReview/nexora-browser-apps.png");
+            controller.OpenOrToggleWindow("browser");
+
+            var voice = Object.FindAnyObjectByType<NexoraVoiceCommandController>(FindObjectsInactive.Include);
+            Assert.IsNotNull(voice);
+            Assert.IsTrue(voice.ExecuteVoicePhrase("open calc"));
+            Assert.IsTrue(voice.ExecuteVoicePhrase("recenter workspace"));
+
+            var autoAgent = Object.FindAnyObjectByType<NexoraAutonomousAgent>(FindObjectsInactive.Include);
+            Assert.IsNotNull(autoAgent);
+            autoAgent.ResolveOpenWindowOverlaps();
+
+            modelViewer.ToggleWireframe();
+            gallery.ToggleSlideshow();
+            gallery.RotateImage90();
+            whiteboard.Redo();
 
             // Exercise Smart Grid arrangement, app cycling, simulated MediaPipe hand tracking, and Experimental SBS VR mode
             int arrangedCount = controller.ArrangeSmartGrid();

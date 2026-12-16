@@ -26,13 +26,20 @@ namespace Nexora.Apps
         private TextMeshProUGUI _winSnapBtnLabel;
         private TextMeshProUGUI _mirrorBtnLabel;
         private TextMeshProUGUI _soundBtnLabel;
+        private TextMeshProUGUI _depthBtnLabel;
+        private TextMeshProUGUI _autoBtnLabel;
+        private TextMeshProUGUI _gfxBtnLabel;
         private TextMeshProUGUI _calibBtnLabel;
+        private TextMeshProUGUI _privacyStatusLabel;
 
         private bool _showPlanes;
         private bool _snapToSurface;
         private bool _windowSnap;
         private bool _mirrorHand;
         private bool _soundFx;
+        private bool _depthOcc;
+        private bool _autoAssist;
+        private int _graphicsTier;
         private int _targetFps;
 
         public void BuildUI(
@@ -49,7 +56,9 @@ namespace Nexora.Apps
             Action onSmartArrange = null,
             Action onSaveLayout = null,
             Action onToggleVrMode = null,
-            SpatialHandGestureRouter handRouter = null)
+            SpatialHandGestureRouter handRouter = null,
+            Action<int> onGraphicsTierChanged = null,
+            Action onClearLocalData = null)
         {
             float initOpacity = NexoraTheme.DefaultGlassOpacity;
             float initScale = NexoraTheme.DefaultWorkspaceScale;
@@ -62,6 +71,9 @@ namespace Nexora.Apps
             _windowSnap = NexoraTheme.DefaultWindowSnap;
             _mirrorHand = NexoraTheme.DefaultMirrorHandX;
             _soundFx = NexoraTheme.DefaultSoundFx;
+            _depthOcc = NexoraTheme.DefaultDepthOcclusion;
+            _autoAssist = NexoraTheme.DefaultAutonomousAssist;
+            _graphicsTier = NexoraTheme.DefaultGraphicsTier;
 
             var (_, scrollContent) = WindowChromeFactory.CreateGlassScrollView(contentRoot, sprites, "SettingsScroll");
             var srRect = scrollContent.parent.parent.GetComponent<RectTransform>();
@@ -209,11 +221,63 @@ namespace Nexora.Apps
             WindowChromeFactory.CreateGlassButton(calRow.transform, sprites, audio, "ArrangeGridBtn", "Smart Arrange", NexoraTheme.ButtonNormal, 13, () => onSmartArrange?.Invoke());
             WindowChromeFactory.CreateGlassButton(calRow.transform, sprites, audio, "SaveLayoutBtn", "Save Layout", NexoraTheme.ButtonNormal, 13, () => onSaveLayout?.Invoke());
 
+            // Toggles Row 4 (Depth Occlusion, Autonomous Assist, Graphics Quality)
+            var toggleRow4 = CreateActionRow(scrollContent, "ToggleRow4", 38f);
+            var depthBtn = WindowChromeFactory.CreateGlassButton(toggleRow4.transform, sprites, audio, "DepthOccBtn", $"Depth Occl: {(_depthOcc ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 12, () =>
+            {
+                _depthOcc = !_depthOcc;
+                PlayerPrefs.SetInt(NexoraTheme.PrefDepthOcclusion, _depthOcc ? 1 : 0);
+                PlayerPrefs.Save();
+                arEnv?.SetDepthOcclusionEnabled(_depthOcc);
+                if (_depthBtnLabel != null) _depthBtnLabel.text = $"Depth Occl: {(_depthOcc ? "ON" : "OFF")}";
+            });
+            _depthBtnLabel = depthBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            var autoBtn = WindowChromeFactory.CreateGlassButton(toggleRow4.transform, sprites, audio, "AutoAssistBtn", $"Auto AI: {(_autoAssist ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 12, () =>
+            {
+                _autoAssist = !_autoAssist;
+                PlayerPrefs.SetInt(NexoraTheme.PrefAutonomousAssist, _autoAssist ? 1 : 0);
+                PlayerPrefs.Save();
+                if (_autoBtnLabel != null) _autoBtnLabel.text = $"Auto AI: {(_autoAssist ? "ON" : "OFF")}";
+            });
+            _autoBtnLabel = autoBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            string TierLabel(int t) => t == 0 ? "Quality: Eco" : (t == 1 ? "Quality: Bal" : "Quality: High");
+            var gfxBtn = WindowChromeFactory.CreateGlassButton(toggleRow4.transform, sprites, audio, "GfxTierBtn", TierLabel(_graphicsTier), NexoraTheme.ButtonNormal, 12, () =>
+            {
+                _graphicsTier = (_graphicsTier + 1) % 3;
+                PlayerPrefs.SetInt(NexoraTheme.PrefGraphicsTier, _graphicsTier);
+                PlayerPrefs.Save();
+                onGraphicsTierChanged?.Invoke(_graphicsTier);
+                if (_gfxBtnLabel != null) _gfxBtnLabel.text = TierLabel(_graphicsTier);
+            });
+            _gfxBtnLabel = gfxBtn.GetComponentInChildren<TextMeshProUGUI>();
+
             // Mode & Workspace Actions Row
             var actRow = CreateActionRow(scrollContent, "SpaceRow", 42f);
             WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "RecenterBtn", "Recenter", new Color(0.16f, 0.56f, 0.78f, 0.90f), 13, () => onRecenter?.Invoke());
             WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "VrModeBtn", "SBS VR (Exp)", new Color(0.28f, 0.38f, 0.68f, 0.92f), 13, () => onToggleVrMode?.Invoke());
             WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "ResetBtn", "Reset Layout", new Color(0.45f, 0.24f, 0.58f, 0.88f), 13, () => onResetSpace?.Invoke());
+
+            // Privacy, Local Data Purge & About NEXORA XR Card
+            var privacyRow = CreateActionRow(scrollContent, "PrivacyRow", 40f);
+            WindowChromeFactory.CreateGlassButton(privacyRow.transform, sprites, audio, "GrantCamBtn", "Request Camera", NexoraTheme.ButtonNormal, 12, () => arEnv?.RequestCameraPermissionIfNeeded());
+            WindowChromeFactory.CreateGlassButton(privacyRow.transform, sprites, audio, "ClearDataBtn", "Clear Local Data", new Color(0.55f, 0.18f, 0.24f, 0.86f), 12, () =>
+            {
+                onClearLocalData?.Invoke();
+                if (_privacyStatusLabel != null) _privacyStatusLabel.text = "Cleared local notes, calendar & layout JSON. Processing remains 100% local.";
+            });
+
+            _privacyStatusLabel = WindowChromeFactory.CreateTMP(
+                "PrivacyAboutInfo",
+                scrollContent,
+                $"{NexoraTheme.BrandTitle} v{Application.version} · {NexoraTheme.BrandCredit}\nOn-device camera & vision processing · Zero telemetry uploads.",
+                11,
+                FontStyles.Normal,
+                NexoraTheme.TextMuted,
+                TextAlignmentOptions.TopLeft);
+            _privacyStatusLabel.gameObject.AddComponent<LayoutElement>().preferredHeight = 36f;
+            _privacyStatusLabel.raycastTarget = false;
         }
 
         private static GameObject CreateActionRow(Transform parent, string name, float height)

@@ -57,15 +57,16 @@ namespace Nexora.Apps
             h.childForceExpandWidth = true;
             h.childForceExpandHeight = true;
 
-            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "PrevDocBtn", "< Doc", NexoraTheme.ButtonNormal, 13, () => StepDoc(-1));
-            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "NextDocBtn", "Doc >", NexoraTheme.ButtonNormal, 13, () => StepDoc(1));
-            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "PrevPageBtn", "<< Page", NexoraTheme.ButtonNormal, 13, () => StepPage(-1));
-            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "NextPageBtn", "Page >>", NexoraTheme.ButtonNormal, 13, () => StepPage(1));
-            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "ZoomOutDoc", "Z-", NexoraTheme.ButtonNormal, 13, () => SetZoom(_zoom - 0.2f));
-            var zBtn = WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "ZoomResetDoc", "100%", NexoraTheme.ButtonNormal, 13, () => SetZoom(1.0f));
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "PrevDocBtn", "< Doc", NexoraTheme.ButtonNormal, 13, () => StepDoc(-1), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "NextDocBtn", "Doc >", NexoraTheme.ButtonNormal, 13, () => StepDoc(1), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "PrevPageBtn", "< Page", NexoraTheme.ButtonNormal, 13, () => StepPage(-1), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "NextPageBtn", "Page >", NexoraTheme.ButtonNormal, 13, () => StepPage(1), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "ZoomOutDoc", "Z-", NexoraTheme.ButtonNormal, 13, () => SetZoom(_zoom - 0.2f), singleLineAutoSize: true);
+            var zBtn = WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "ZoomResetDoc", "100%", NexoraTheme.ButtonNormal, 13, () => SetZoom(1.0f), singleLineAutoSize: true);
             _zoomLabel = zBtn.GetComponentInChildren<TextMeshProUGUI>();
-            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "ZoomInDoc", "Z+", NexoraTheme.ButtonNormal, 13, () => SetZoom(_zoom + 0.2f));
-            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "RescanDocBtn", "Scan", new Color(0.16f, 0.56f, 0.78f, 0.92f), 13, ScanDocuments);
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "ZoomInDoc", "Z+", NexoraTheme.ButtonNormal, 13, () => SetZoom(_zoom + 0.2f), singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "PickPdfBtn", "Pick PDF", NexoraTheme.ButtonNormal, 13, PickOrScanPdf, singleLineAutoSize: true);
+            WindowChromeFactory.CreateGlassButton(topBar.transform, sprites, audio, "RescanDocBtn", "Scan", new Color(0.16f, 0.56f, 0.78f, 0.92f), 13, ScanDocuments, singleLineAutoSize: true);
 
             // Title & Page Header
             var subHeader = WindowChromeFactory.CreateUIObject("DocSubHeader", contentRoot);
@@ -130,6 +131,38 @@ namespace Nexora.Apps
             pdfGo.SetActive(false);
 
             ScanDocuments();
+        }
+
+        public void PickOrScanPdf()
+        {
+            if (AndroidSystemBridge.Instance.IsNativePickerSupported)
+            {
+                AndroidSystemBridge.Instance.OpenSystemFilePicker("application/pdf", path =>
+                {
+                    if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                    {
+                        int pages = QueryAndroidPdfPageCount(path);
+                        _docs.Insert(0, new DocEntry
+                        {
+                            Title = Path.GetFileName(path),
+                            FilePath = path,
+                            IsPdf = true,
+                            PageCount = Math.Max(1, pages)
+                        });
+                        _docIndex = 0;
+                        _pageIndex = 0;
+                        DisplayCurrentPage();
+                    }
+                    else
+                    {
+                        ScanDocuments();
+                    }
+                });
+            }
+            else
+            {
+                ScanDocuments();
+            }
         }
 
         public void ScanDocuments()

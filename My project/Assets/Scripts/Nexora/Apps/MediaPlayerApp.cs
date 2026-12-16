@@ -33,6 +33,7 @@ namespace Nexora.Apps
         private TextMeshProUGUI _sourceInfoText;
         private TextMeshProUGUI _cinemaBtnLabel;
         private Slider _scrubber;
+        private Slider _volumeSlider;
         private Action _onToggleCinema;
         private bool _isCinema;
 
@@ -186,15 +187,27 @@ namespace Nexora.Apps
             ctrlBg.color = NexoraTheme.GlassSurfaceCard;
             ctrlBg.raycastTarget = false;
 
-            // Scrubber Row
+            // Scrubber Row + Compact Volume Slider
             _scrubber = WindowChromeFactory.CreateGlassSlider(controlsBar.transform, sprites, "TimelineScrubber", 0f, 1f, 0f, NexoraTheme.AccentCyan);
             var scrubRect = _scrubber.GetComponent<RectTransform>();
             scrubRect.anchorMin = new Vector2(0f, 1f);
             scrubRect.anchorMax = new Vector2(1f, 1f);
             scrubRect.pivot = new Vector2(0.5f, 1f);
             scrubRect.offsetMin = new Vector2(16f, -38f);
-            scrubRect.offsetMax = new Vector2(-150f, -8f);
+            scrubRect.offsetMax = new Vector2(-282f, -8f);
             _scrubber.onValueChanged.AddListener(OnScrubberValueChanged);
+
+            _volumeSlider = WindowChromeFactory.CreateGlassSlider(controlsBar.transform, sprites, "VolumeSlider", 0f, 1f, 1f, NexoraTheme.AccentPurple);
+            var volRect = _volumeSlider.GetComponent<RectTransform>();
+            volRect.anchorMin = new Vector2(1f, 1f);
+            volRect.anchorMax = new Vector2(1f, 1f);
+            volRect.pivot = new Vector2(1f, 1f);
+            volRect.anchoredPosition = new Vector2(-150f, -8f);
+            volRect.sizeDelta = new Vector2(122f, 30f);
+            _volumeSlider.onValueChanged.AddListener(v =>
+            {
+                if (_audioSource != null) _audioSource.volume = Mathf.Clamp01(v);
+            });
 
             _timeText = WindowChromeFactory.CreateTMP("TimeText", controlsBar.transform, "00:00 / 00:00", 14, FontStyles.Bold, NexoraTheme.TextSecondary, TextAlignmentOptions.MidlineRight);
             var timeRect = _timeText.rectTransform;
@@ -380,6 +393,50 @@ namespace Nexora.Apps
             }
         }
 
+        public void SetPlaying(bool shouldPlay)
+        {
+            if (_playlist.Count == 0) return;
+            var item = _playlist[_currentIndex];
+            if (item.clip == null && string.IsNullOrEmpty(item.pathOrUrl))
+            {
+                _fallbackPlaying = shouldPlay;
+                UpdatePlayLabel(shouldPlay);
+                return;
+            }
+            if (shouldPlay && !_videoPlayer.isPlaying)
+            {
+                if (_isPrepared) _videoPlayer.Play();
+                else _videoPlayer.Prepare();
+                UpdatePlayLabel(true);
+            }
+            else if (!shouldPlay && _videoPlayer.isPlaying)
+            {
+                _videoPlayer.Pause();
+                UpdatePlayLabel(false);
+            }
+        }
+
+        public void PickExternalVideo()
+        {
+            if (AndroidSystemBridge.Instance.IsNativePickerSupported)
+            {
+                AndroidSystemBridge.Instance.OpenSystemFilePicker("video/*", path =>
+                {
+                    if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                    {
+                        _playlist.Insert(0, ($"{Path.GetFileNameWithoutExtension(path)} [Picked]", new Uri(path).AbsoluteUri, null));
+                        _currentIndex = 0;
+                        LoadCurrentTrack(autoPlay: true);
+                        PopulatePlaylistDrawer();
+                    }
+                });
+            }
+            else
+            {
+                RequestMediaScanAndRebuild();
+            }
+        }
+
         public void StopPlayback()
         {
             _fallbackPlaying = false;
@@ -440,6 +497,11 @@ namespace Nexora.Apps
             hr.offsetMin = new Vector2(12f, -34f);
             hr.offsetMax = new Vector2(-92f, -6f);
             hdr.raycastTarget = false;
+
+            var pickBtn = WindowChromeFactory.CreateGlassButton(_playlistDrawer.transform, sprites, audio, "PickMediaBtn", "Pick", new Color(0.16f, 0.56f, 0.78f, 0.92f), 12, PickExternalVideo);
+            var pkRect = pickBtn.GetComponent<RectTransform>();
+            pkRect.anchorMin = new Vector2(1f, 1f); pkRect.anchorMax = new Vector2(1f, 1f); pkRect.pivot = new Vector2(1f, 1f);
+            pkRect.anchoredPosition = new Vector2(-84f, -6f); pkRect.sizeDelta = new Vector2(64f, 26f);
 
             var refreshBtn = WindowChromeFactory.CreateGlassButton(_playlistDrawer.transform, sprites, audio, "RefreshMediaBtn", "Scan", NexoraTheme.ButtonNormal, 12, RequestMediaScanAndRebuild);
             var refRect = refreshBtn.GetComponent<RectTransform>();

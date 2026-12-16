@@ -32,6 +32,17 @@ namespace Nexora.Apps
 
         public void OnPointerUp(PointerEventData eventData) => StrokeEnded?.Invoke();
 
+        public bool TryScreenPointToUv(Vector2 screenPos, Camera uiCam, out Vector2 uv)
+        {
+            uv = Vector2.zero;
+            if (_rect == null) return false;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_rect, screenPos, uiCam, out Vector2 local)) return false;
+            Rect r = _rect.rect;
+            uv.x = Mathf.Clamp01((local.x - r.xMin) / Mathf.Max(1f, r.width));
+            uv.y = Mathf.Clamp01((local.y - r.yMin) / Mathf.Max(1f, r.height));
+            return r.Contains(local);
+        }
+
         private bool TryNormalizePoint(PointerEventData eventData, out Vector2 uv)
         {
             uv = Vector2.zero;
@@ -58,6 +69,7 @@ namespace Nexora.Apps
         private const int MaxUndoSteps = 10;
 
         private readonly List<Color32[]> _undoStack = new List<Color32[]>(MaxUndoSteps);
+        private readonly List<Color32[]> _redoStack = new List<Color32[]>(MaxUndoSteps);
         private readonly Color32 _boardBg = new Color32(10, 16, 32, 240);
 
         private Texture2D _boardTex;
@@ -99,6 +111,7 @@ namespace Nexora.Apps
             WindowChromeFactory.CreateGlassButton(bar.transform, sprites, audio, "SizeM", "M", NexoraTheme.ButtonNormal, 13, () => _brushRadius = 6);
             WindowChromeFactory.CreateGlassButton(bar.transform, sprites, audio, "SizeL", "L", NexoraTheme.ButtonNormal, 13, () => _brushRadius = 11);
             WindowChromeFactory.CreateGlassButton(bar.transform, sprites, audio, "BoardUndo", "Undo", NexoraTheme.ButtonNormal, 13, Undo);
+            WindowChromeFactory.CreateGlassButton(bar.transform, sprites, audio, "BoardRedo", "Redo", NexoraTheme.ButtonNormal, 13, Redo);
             WindowChromeFactory.CreateGlassButton(bar.transform, sprites, audio, "BoardClear", "Clear", new Color(0.52f, 0.18f, 0.24f, 0.85f), 13, ClearWithUndo);
             WindowChromeFactory.CreateGlassButton(bar.transform, sprites, audio, "BoardSave", "Save PNG", new Color(0.18f, 0.58f, 0.42f, 0.90f), 13, () => SaveSnapshotPng());
 
@@ -166,8 +179,13 @@ namespace Nexora.Apps
             _isEraser = eraser;
         }
 
+        public void BeginStrokeUv(Vector2 uv) => OnStrokeBegan(uv);
+        public void MoveStrokeUv(Vector2 uv) => OnStrokeMoved(uv);
+        public void EndStrokeUv() => _isDrawing = false;
+
         private void OnStrokeBegan(Vector2 uv)
         {
+            _redoStack.Clear();
             PushUndoSnapshot();
             _lastUv = uv;
             _isDrawing = true;
@@ -252,12 +270,29 @@ namespace Nexora.Apps
         public void Undo()
         {
             if (_undoStack.Count == 0 || _boardTex == null) return;
+            var cur = new Color32[_pixels.Length];
+            Array.Copy(_pixels, cur, _pixels.Length);
+            _redoStack.Add(cur);
+            if (_redoStack.Count > MaxUndoSteps) _redoStack.RemoveAt(0);
+
             var snap = _undoStack[_undoStack.Count - 1];
             _undoStack.RemoveAt(_undoStack.Count - 1);
             Array.Copy(snap, _pixels, _pixels.Length);
             _boardTex.SetPixels32(_pixels);
             _boardTex.Apply(false, false);
             if (_statusText != null) _statusText.text = "Undo applied";
+        }
+
+        public void Redo()
+        {
+            if (_redoStack.Count == 0 || _boardTex == null) return;
+            PushUndoSnapshot();
+            var snap = _redoStack[_redoStack.Count - 1];
+            _redoStack.RemoveAt(_redoStack.Count - 1);
+            Array.Copy(snap, _pixels, _pixels.Length);
+            _boardTex.SetPixels32(_pixels);
+            _boardTex.Apply(false, false);
+            if (_statusText != null) _statusText.text = "Redo applied";
         }
 
         public void ClearWithUndo()

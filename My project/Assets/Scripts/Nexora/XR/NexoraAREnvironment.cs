@@ -26,6 +26,8 @@ namespace Nexora.XR
         [SerializeField] private ARPlaneManager planeManager;
         [SerializeField] private ARAnchorManager anchorManager;
         [SerializeField] private ARRaycastManager raycastManager;
+        [SerializeField] private AROcclusionManager occlusionManager;
+        [SerializeField] private Light sceneLight;
 
         [Header("Workspace Root")]
         [SerializeField] private Transform workspaceRoot;
@@ -50,6 +52,8 @@ namespace Nexora.XR
         private int _anchorCount;
         private float _fallbackYaw;
         private float _fallbackPitch;
+        private float _estimatedBrightness = 1.0f;
+        private float _estimatedColorTempKelvin = 6500f;
 
         public ARSessionState SessionState => ARSession.state;
         public NotTrackingReason NotTrackingReason => ARSession.notTrackingReason;
@@ -63,6 +67,13 @@ namespace Nexora.XR
         public int HorizontalPlaneCount => _horizontalPlaneCount;
         public int VerticalPlaneCount => _verticalPlaneCount;
         public int AnchorCount => _anchorCount;
+        public float EstimatedAmbientBrightness => _estimatedBrightness;
+        public float EstimatedColorTemperature => _estimatedColorTempKelvin;
+        public bool HasEnvironmentDepthSupport =>
+            occlusionManager != null && occlusionManager.descriptor != null &&
+            occlusionManager.descriptor.environmentDepthImageSupported == Supported.Supported;
+        public bool IsDepthOcclusionEnabled => occlusionManager != null && occlusionManager.enabled &&
+            occlusionManager.requestedEnvironmentDepthMode != EnvironmentDepthMode.Disabled;
         public Camera MainCamera => xrOrigin != null && xrOrigin.Camera != null ? xrOrigin.Camera : Camera.main;
 
         public event Action StateUpdated;
@@ -77,6 +88,7 @@ namespace Nexora.XR
         private void OnEnable()
         {
             ARSession.stateChanged += OnARSessionStateChanged;
+            if (cameraManager != null) cameraManager.frameReceived += OnCameraFrameLightEstimation;
             if (planeManager != null) planeManager.trackablesChanged.AddListener(OnPlanesChanged);
             if (anchorManager != null) anchorManager.trackablesChanged.AddListener(OnAnchorsChanged);
         }
@@ -95,6 +107,7 @@ namespace Nexora.XR
         private void OnDisable()
         {
             ARSession.stateChanged -= OnARSessionStateChanged;
+            if (cameraManager != null) cameraManager.frameReceived -= OnCameraFrameLightEstimation;
             if (planeManager != null) planeManager.trackablesChanged.RemoveListener(OnPlanesChanged);
             if (anchorManager != null) anchorManager.trackablesChanged.RemoveListener(OnAnchorsChanged);
         }
@@ -125,7 +138,9 @@ namespace Nexora.XR
             ARPlaneManager planes,
             ARAnchorManager anchors,
             ARRaycastManager raycasts,
-            Transform root)
+            Transform root,
+            AROcclusionManager occlusion = null,
+            Light dirLight = null)
         {
             arSession = session;
             xrOrigin = origin;
@@ -135,6 +150,46 @@ namespace Nexora.XR
             anchorManager = anchors;
             raycastManager = raycasts;
             workspaceRoot = root;
+            if (occlusion != null) occlusionManager = occlusion;
+            if (dirLight != null) sceneLight = dirLight;
+        }
+
+        public void SetDepthOcclusionEnabled(bool enabled)
+        {
+            if (occlusionManager == null) return;
+            occlusionManager.requestedEnvironmentDepthMode = enabled ? EnvironmentDepthMode.Fastest : EnvironmentDepthMode.Disabled;
+            occlusionManager.requestedOcclusionPreferenceMode = enabled ? OcclusionPreferenceMode.PreferEnvironmentOcclusion : OcclusionPreferenceMode.NoOcclusion;
+            StateUpdated?.Invoke();
+        }
+
+        public float GetTrackingQualityScore()
+        {
+            if (IsUnsupportedFallback) return 0.25f;
+            if (!IsTracking) return 0.45f;
+            if (NotTrackingReason != NotTrackingReason.None) return 0.60f;
+            int totalPlanes = _horizontalPlaneCount + _verticalPlaneCount;
+            float baseScore = 0.78f + Mathf.Min(0.18f, totalPlanes * 0.04f);
+            if (_anchorCount > 0) baseScore += 0.04f;
+            return Mathf.Clamp01(baseScore);
+        }
+
+        private void OnCameraFrameLightEstimation(ARCameraFrameEventArgs args)
+        {
+            var le = args.lightEstimation;
+            if (le.averageBrightness.HasValue)
+            {
+                _estimatedBrightness = Mathf.Clamp(le.averageBrightness.Value, 0.25f, 1.8f);
+                if (sceneLight != null) sceneLight.intensity = Mathf.Lerp(sceneLight.intensity, _estimatedBrightness * 1.15f, 0.25f);
+            }
+            if (le.averageColorTemperature.HasValue)
+            {
+                _estimatedColorTempKelvin = Mathf.Clamp(le.averageColorTemperature.Value, 2000f, 10000f);
+                if (sceneLight != null) sceneLight.color = Mathf.CorrelatedColorTemperatureToRGB(_estimatedColorTempKelvin);
+            }
+            if (le.mainLightDirection.HasValue && sceneLight != null && le.mainLightDirection.Value.sqrMagnitude > 0.001f)
+            {
+                sceneLight.transform.rotation = Quaternion.LookRotation(le.mainLightDirection.Value);
+            }
         }
 
         public void RequestCameraPermissionIfNeeded()
@@ -287,6 +342,8 @@ namespace Nexora.XR
             if (planeManager == null) planeManager = FindAnyObjectByType<ARPlaneManager>();
             if (anchorManager == null) anchorManager = FindAnyObjectByType<ARAnchorManager>();
             if (raycastManager == null) raycastManager = FindAnyObjectByType<ARRaycastManager>();
+            if (occlusionManager == null) occlusionManager = FindAnyObjectByType<AROcclusionManager>();
+            if (sceneLight == null) sceneLight = FindAnyObjectByType<Light>();
         }
 
         private void ConfigureCameraAndSubsystems()
@@ -296,6 +353,16 @@ namespace Nexora.XR
                 cameraManager.requestedFacingDirection = CameraFacingDirection.World;
                 cameraManager.autoFocusRequested = true;
                 cameraManager.requestedBackgroundRenderingMode = CameraBackgroundRenderingMode.BeforeOpaques;
+                cameraManager.requestedLightEstimation = LightEstimation.AmbientIntensity | LightEstimation.AmbientColor | LightEstimation.MainLightDirection;
+            }
+
+            if (occlusionManager != null)
+            {
+                bool depthOn = Core.NexoraTheme.DefaultDepthOcclusion;
+                occlusionManager.requestedHumanStencilMode = HumanSegmentationStencilMode.Disabled;
+                occlusionManager.requestedHumanDepthMode = HumanSegmentationDepthMode.Disabled;
+                occlusionManager.requestedEnvironmentDepthMode = depthOn ? EnvironmentDepthMode.Fastest : EnvironmentDepthMode.Disabled;
+                occlusionManager.requestedOcclusionPreferenceMode = depthOn ? OcclusionPreferenceMode.PreferEnvironmentOcclusion : OcclusionPreferenceMode.NoOcclusion;
             }
 
             if (planeManager != null)
