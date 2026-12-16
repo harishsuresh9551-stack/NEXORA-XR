@@ -10,6 +10,8 @@
 MemoryCaptures/
 Recordings/
 Screenshots/
+!docs/screenshots/
+!docs/screenshots/*.png
 AgentScripts/
 
 # Asset Store / Package cache / Gradle
