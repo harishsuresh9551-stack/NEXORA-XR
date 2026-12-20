@@ -18,6 +18,7 @@ using UnityEngine.Video;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
 using UnityEngine.XR.Management;
+using Nexora.Core;
 using Nexora.Input;
 using Nexora.Spatial;
 using Nexora.UI;
@@ -27,14 +28,38 @@ namespace Nexora.Editor
 {
     public static class NexoraSceneAndBuildAutomation
     {
+        public const string HeadsetScenePath = "Assets/Scenes/NEXORA_XR_Headset.unity";
         public const string WorkspaceScenePath = "Assets/Scenes/NEXORA_XR_Workspace.unity";
         private const string PlanePrefabPath = "Assets/Prefabs/Nexora/NexoraPlaneVisualizer.prefab";
         private const string RelativeApkPath = "Builds/Android/NEXORA-XR.apk";
 
+        [MenuItem("NEXORA XR/1. Create & Configure Primary Headset Scene")]
+        public static void CreateAndSaveHeadsetScene()
+        {
+            BuildSceneInternal(
+                HeadsetScenePath,
+                NexoraOperatingMode.HeadsetMixedReality,
+                useSceneDefaultOnly: false,
+                enableArAtBoot: false);
+        }
+
         [MenuItem("NEXORA XR/2. Create & Configure AR Workspace Scene")]
         public static void CreateAndSaveWorkspaceScene()
         {
-            Debug.Log("[NEXORA Scene] Building NEXORA_XR_Workspace scene...");
+            BuildSceneInternal(
+                WorkspaceScenePath,
+                NexoraOperatingMode.HandheldAr,
+                useSceneDefaultOnly: true,
+                enableArAtBoot: true);
+        }
+
+        private static void BuildSceneInternal(
+            string scenePath,
+            NexoraOperatingMode defaultMode,
+            bool useSceneDefaultOnly,
+            bool enableArAtBoot)
+        {
+            Debug.Log($"[NEXORA Scene] Building {scenePath} (defaultMode={defaultMode}, arAtBoot={enableArAtBoot})...");
 
             EnsureFolder("Assets", "Scenes");
             EnsureFolder("Assets", "Prefabs");
@@ -127,6 +152,20 @@ namespace Nexora.Editor
 
             var arEnv = rigGo.AddComponent<NexoraAREnvironment>();
             arEnv.SetReferences(sessionGo.GetComponent<ARSession>(), origin, camMgr, camBg, planeMgr, anchorMgr, raycastMgr, hubGo.transform, occMgr, UnityEngine.Object.FindAnyObjectByType<Light>());
+            arEnv.ConfigureSceneDefaultMode(defaultMode, useSceneDefaultOnly);
+
+            if (!enableArAtBoot)
+            {
+                sessionGo.GetComponent<ARSession>().enabled = false;
+                sessionGo.GetComponent<ARInputManager>().enabled = false;
+                camMgr.enabled = false;
+                camBg.enabled = false;
+                occMgr.enabled = false;
+                planeMgr.enabled = false;
+                anchorMgr.enabled = false;
+                raycastMgr.enabled = false;
+                poseDriver.enabled = false;
+            }
 
             var gestures = rigGo.AddComponent<SpatialGestureController>();
             gestures.SetTargetCamera(cam);
@@ -147,15 +186,15 @@ namespace Nexora.Editor
             workspaceCtrl.SetBundledClips(clips);
 
             EditorSceneManager.MarkSceneDirty(scene);
-            if (!EditorSceneManager.SaveScene(scene, WorkspaceScenePath))
+            if (!EditorSceneManager.SaveScene(scene, scenePath))
             {
-                throw new InvalidOperationException($"Failed to save scene at {WorkspaceScenePath}");
+                throw new InvalidOperationException($"Failed to save scene at {scenePath}");
             }
 
             ConfigureBuildScenes();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log($"[NEXORA Scene] Saved {WorkspaceScenePath} with {clips.Count} bundled VideoClip(s).");
+            Debug.Log($"[NEXORA Scene] Saved {scenePath} with {clips.Count} bundled VideoClip(s).");
         }
 
         [MenuItem("NEXORA XR/3. Build Development Android APK")]
@@ -163,6 +202,7 @@ namespace Nexora.Editor
         {
             NexoraProjectConfigurator.ConfigureAndroidAndXR();
             CreateAndSaveWorkspaceScene();
+            CreateAndSaveHeadsetScene();
 
             var general = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Android);
             if (general == null || general.Manager == null || general.Manager.activeLoaders.Count == 0)
@@ -262,13 +302,19 @@ namespace Nexora.Editor
 
         private static void ConfigureBuildScenes()
         {
-            var list = new List<EditorBuildSettingsScene>
+            var list = new List<EditorBuildSettingsScene>();
+            string root = Path.Combine(Application.dataPath, "../");
+            if (File.Exists(Path.Combine(root, HeadsetScenePath)))
             {
-                new EditorBuildSettingsScene(WorkspaceScenePath, true)
-            };
+                list.Add(new EditorBuildSettingsScene(HeadsetScenePath, true));
+            }
+            if (File.Exists(Path.Combine(root, WorkspaceScenePath)))
+            {
+                list.Add(new EditorBuildSettingsScene(WorkspaceScenePath, true));
+            }
 
             const string templateScene = "Assets/Scenes/GetStarted_Scene.unity";
-            if (File.Exists(Path.Combine(Application.dataPath, "../", templateScene)))
+            if (File.Exists(Path.Combine(root, templateScene)))
             {
                 list.Add(new EditorBuildSettingsScene(templateScene, false));
             }

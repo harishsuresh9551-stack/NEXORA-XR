@@ -35,7 +35,11 @@ namespace Nexora.Apps
         private Slider _scrubber;
         private Slider _volumeSlider;
         private Action _onToggleCinema;
+        private Action<float> _onAdjustDistance;
+        private Action _onToggleTheaterBackdrop;
+        private TextMeshProUGUI _curveBtnLabel;
         private bool _isCinema;
+        private bool _isCurved = true;
 
         private ProceduralGlassSprites _sprites;
         private NexoraAudioSynth _audio;
@@ -56,10 +60,21 @@ namespace Nexora.Apps
 
         public bool HasLoadedClips => _playlist.Count > 0;
         public string ActiveTrackName => _playlist.Count > 0 ? _playlist[_currentIndex].title : "None";
+        public bool IsCinemaActive => _isCinema;
+        public bool IsCurvedGeometry => _isCurved;
         public Texture OutputTexture => _videoSurface != null ? _videoSurface.texture : _renderTexture;
+
+        public void ToggleCurveGeometry()
+        {
+            _isCurved = !_isCurved;
+            SetCurvature(_isCurved ? 1.0f : 0.0f);
+            if (_curveBtnLabel != null) _curveBtnLabel.text = _isCurved ? "Curved" : "Flat";
+        }
 
         public void SetCurvature(float multiplier)
         {
+            _isCurved = multiplier > 0.05f;
+            if (_curveBtnLabel != null) _curveBtnLabel.text = _isCurved ? "Curved" : "Flat";
             foreach (var curve in GetComponentsInChildren<CurvedPanelEffect>(true))
             {
                 curve.SetCurvatureMultiplier(multiplier);
@@ -84,9 +99,13 @@ namespace Nexora.Apps
             ProceduralGlassSprites sprites,
             NexoraAudioSynth audio,
             IEnumerable<VideoClip> initialClips,
-            Action onToggleCinema = null)
+            Action onToggleCinema = null,
+            Action<float> onAdjustDistance = null,
+            Action onToggleTheaterBackdrop = null)
         {
             _onToggleCinema = onToggleCinema;
+            _onAdjustDistance = onAdjustDistance;
+            _onToggleTheaterBackdrop = onToggleTheaterBackdrop;
             _sprites = sprites;
             _audio = audio;
             _renderTexture = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32)
@@ -158,9 +177,30 @@ namespace Nexora.Apps
             var siRect = _sourceInfoText.rectTransform;
             siRect.anchorMin = Vector2.zero;
             siRect.anchorMax = Vector2.one;
-            siRect.offsetMin = new Vector2(220f, 0f);
-            siRect.offsetMax = new Vector2(-116f, 0f);
+            siRect.offsetMin = new Vector2(180f, 0f);
+            siRect.offsetMax = new Vector2(-286f, 0f);
             _sourceInfoText.raycastTarget = false;
+
+            var curveBtn = WindowChromeFactory.CreateGlassButton(overlayGo.transform, sprites, audio, "CurveGeomBtn", "Curved", NexoraTheme.ButtonNormal, 11, ToggleCurveGeometry);
+            var cvRt = curveBtn.GetComponent<RectTransform>();
+            cvRt.anchorMin = new Vector2(1f, 0.5f); cvRt.anchorMax = new Vector2(1f, 0.5f); cvRt.pivot = new Vector2(1f, 0.5f);
+            cvRt.anchoredPosition = new Vector2(-212f, 0f); cvRt.sizeDelta = new Vector2(68f, 28f);
+            _curveBtnLabel = curveBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            var nearBtn = WindowChromeFactory.CreateGlassButton(overlayGo.transform, sprites, audio, "CinemaNearBtn", "-", NexoraTheme.ButtonNormal, 13, () => _onAdjustDistance?.Invoke(-0.18f));
+            var nRt = nearBtn.GetComponent<RectTransform>();
+            nRt.anchorMin = new Vector2(1f, 0.5f); nRt.anchorMax = new Vector2(1f, 0.5f); nRt.pivot = new Vector2(1f, 0.5f);
+            nRt.anchoredPosition = new Vector2(-174f, 0f); nRt.sizeDelta = new Vector2(32f, 28f);
+
+            var farBtn = WindowChromeFactory.CreateGlassButton(overlayGo.transform, sprites, audio, "CinemaFarBtn", "+", NexoraTheme.ButtonNormal, 13, () => _onAdjustDistance?.Invoke(0.18f));
+            var fRt = farBtn.GetComponent<RectTransform>();
+            fRt.anchorMin = new Vector2(1f, 0.5f); fRt.anchorMax = new Vector2(1f, 0.5f); fRt.pivot = new Vector2(1f, 0.5f);
+            fRt.anchoredPosition = new Vector2(-138f, 0f); fRt.sizeDelta = new Vector2(32f, 28f);
+
+            var envBtn = WindowChromeFactory.CreateGlassButton(overlayGo.transform, sprites, audio, "CinemaEnvBtn", "Env", NexoraTheme.ButtonNormal, 11, () => _onToggleTheaterBackdrop?.Invoke());
+            var eRt = envBtn.GetComponent<RectTransform>();
+            eRt.anchorMin = new Vector2(1f, 0.5f); eRt.anchorMax = new Vector2(1f, 0.5f); eRt.pivot = new Vector2(1f, 0.5f);
+            eRt.anchoredPosition = new Vector2(-94f, 0f); eRt.sizeDelta = new Vector2(38f, 28f);
 
             var filesBtn = WindowChromeFactory.CreateGlassButton(overlayGo.transform, sprites, audio, "FilesDrawerBtn", "Files", new Color(0.14f, 0.34f, 0.56f, 0.90f), 13, ToggleFilesDrawer);
             var filesRect = filesBtn.GetComponent<RectTransform>();
@@ -168,7 +208,7 @@ namespace Nexora.Apps
             filesRect.anchorMax = new Vector2(1f, 0.5f);
             filesRect.pivot = new Vector2(1f, 0.5f);
             filesRect.anchoredPosition = new Vector2(-8f, 0f);
-            filesRect.sizeDelta = new Vector2(96f, 28f);
+            filesRect.sizeDelta = new Vector2(80f, 28f);
             _filesBtnLabel = filesBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             BuildPlaylistDrawer(screenCard.transform, sprites, audio);

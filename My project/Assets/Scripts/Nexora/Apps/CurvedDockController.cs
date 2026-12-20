@@ -37,10 +37,10 @@ namespace Nexora.Apps
 
             // Arrange curved floating pill pods along a smooth spatial arc (radius = 1.35m relative curvature)
             int count = items.Length;
-            float spacing = count > 8 ? 93f : 128f;
-            float podWidth = count > 8 ? 85f : 116f;
+            float spacing = count > 12 ? 78f : (count > 8 ? 93f : 128f);
+            float podWidth = count > 12 ? 72f : (count > 8 ? 85f : 116f);
             float podHeight = count > 8 ? 76f : 84f;
-            float fontSize = count > 8 ? 13f : 17f;
+            float fontSize = count > 12 ? 12f : (count > 8 ? 13f : 17f);
             float totalWidth = (count - 1) * spacing;
 
             for (int i = 0; i < count; i++)
@@ -132,6 +132,21 @@ namespace Nexora.Apps
                 Color c = NexoraTheme.GlassDockBase;
                 c.a = Mathf.Clamp(opacity, 0.4f, 0.96f);
                 kvp.Value.bg.color = c;
+            }
+        }
+
+        public bool IsVisible => gameObject.activeSelf && (_dockCanvasGroup == null || _dockCanvasGroup.alpha > 0.1f);
+
+        public void ToggleVisible() => SetVisible(!IsVisible);
+
+        public void SetWorldCamera(Camera worldCamera)
+        {
+            if (worldCamera == null) return;
+            foreach (var kvp in _dockItems)
+            {
+                if (kvp.Value.bg == null) continue;
+                var canvas = kvp.Value.bg.GetComponent<Canvas>();
+                if (canvas != null) canvas.worldCamera = worldCamera;
             }
         }
 

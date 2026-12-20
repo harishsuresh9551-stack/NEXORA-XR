@@ -30,6 +30,17 @@ namespace Nexora.Apps
         private TextMeshProUGUI _autoBtnLabel;
         private TextMeshProUGUI _gfxBtnLabel;
         private TextMeshProUGUI _calibBtnLabel;
+        private TextMeshProUGUI _modeBtnLabel;
+        private TextMeshProUGUI _autoCalBtnLabel;
+        private TextMeshProUGUI _profileBtnLabel;
+        private TextMeshProUGUI _handsVisBtnLabel;
+        private TextMeshProUGUI _gazeBtnLabel;
+        private TextMeshProUGUI _ipdVal;
+        private TextMeshProUGUI _fovVal;
+        private TextMeshProUGUI _k1Val;
+        private TextMeshProUGUI _k2Val;
+        private TextMeshProUGUI _zoomVal;
+        private TextMeshProUGUI _passBrightVal;
         private TextMeshProUGUI _privacyStatusLabel;
 
         private bool _showPlanes;
@@ -39,6 +50,9 @@ namespace Nexora.Apps
         private bool _soundFx;
         private bool _depthOcc;
         private bool _autoAssist;
+        private bool _autoCalibratePinch;
+        private bool _showVirtualHands;
+        private bool _headGazeFallback;
         private int _graphicsTier;
         private int _targetFps;
 
@@ -58,7 +72,9 @@ namespace Nexora.Apps
             Action onToggleVrMode = null,
             SpatialHandGestureRouter handRouter = null,
             Action<int> onGraphicsTierChanged = null,
-            Action onClearLocalData = null)
+            Action onClearLocalData = null,
+            Action onOpenDiagnostics = null,
+            ExperimentalImmersiveVrController vrCtrl = null)
         {
             float initOpacity = NexoraTheme.DefaultGlassOpacity;
             float initScale = NexoraTheme.DefaultWorkspaceScale;
@@ -73,6 +89,9 @@ namespace Nexora.Apps
             _soundFx = NexoraTheme.DefaultSoundFx;
             _depthOcc = NexoraTheme.DefaultDepthOcclusion;
             _autoAssist = NexoraTheme.DefaultAutonomousAssist;
+            _autoCalibratePinch = NexoraTheme.DefaultAutoCalibratePinch;
+            _showVirtualHands = NexoraTheme.DefaultShowVirtualHands;
+            _headGazeFallback = NexoraTheme.DefaultHeadGazeFallback;
             _graphicsTier = NexoraTheme.DefaultGraphicsTier;
 
             var (_, scrollContent) = WindowChromeFactory.CreateGlassScrollView(contentRoot, sprites, "SettingsScroll");
@@ -89,6 +108,122 @@ namespace Nexora.Apps
 
             var csf = scrollContent.gameObject.AddComponent<ContentSizeFitter>();
             csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // Operating Mode Selector Row (Headset MR / Immersive VR / Handheld AR / Desk Mode)
+            string ModeShort(NexoraOperatingMode m) => m switch
+            {
+                NexoraOperatingMode.HeadsetMixedReality => "Mode: Headset MR",
+                NexoraOperatingMode.ImmersiveVr => "Mode: VR 360",
+                NexoraOperatingMode.DeskMode => "Mode: Desk (Front)",
+                _ => "Mode: Handheld AR"
+            };
+            var opModeRow = CreateActionRow(scrollContent, "PrimaryModeRow", 40f);
+            WindowChromeFactory.CreateGlassButton(opModeRow.transform, sprites, audio, "ModeMrBtn", "Headset MR", new Color(0.10f, 0.56f, 0.62f, 0.94f), 11, () =>
+            {
+                arEnv?.SetOperatingMode(NexoraOperatingMode.HeadsetMixedReality);
+                if (_modeBtnLabel != null) _modeBtnLabel.text = ModeShort(NexoraOperatingMode.HeadsetMixedReality);
+            });
+            WindowChromeFactory.CreateGlassButton(opModeRow.transform, sprites, audio, "ModeVrBtn", "VR 360", new Color(0.36f, 0.24f, 0.68f, 0.94f), 11, () =>
+            {
+                arEnv?.SetOperatingMode(NexoraOperatingMode.ImmersiveVr);
+                if (_modeBtnLabel != null) _modeBtnLabel.text = ModeShort(NexoraOperatingMode.ImmersiveVr);
+            });
+            WindowChromeFactory.CreateGlassButton(opModeRow.transform, sprites, audio, "ModeArBtn", "Handheld AR", NexoraTheme.ButtonNormal, 11, () =>
+            {
+                arEnv?.SetOperatingMode(NexoraOperatingMode.HandheldAr);
+                if (_modeBtnLabel != null) _modeBtnLabel.text = ModeShort(NexoraOperatingMode.HandheldAr);
+            });
+            WindowChromeFactory.CreateGlassButton(opModeRow.transform, sprites, audio, "ModeDeskBtn", "Desk Cam", NexoraTheme.ButtonNormal, 11, () =>
+            {
+                arEnv?.SetOperatingMode(NexoraOperatingMode.DeskMode);
+                if (_modeBtnLabel != null) _modeBtnLabel.text = ModeShort(NexoraOperatingMode.DeskMode);
+            });
+
+            // Headset Optics Profile, Virtual Hands & Head Gaze Controls
+            string ProfileName(HeadsetViewerProfile p) => p switch
+            {
+                HeadsetViewerProfile.GenericVrBox => "Profile: VR Box",
+                HeadsetViewerProfile.WideFovHeadset => "Profile: Wide FOV",
+                HeadsetViewerProfile.FlatSplit => "Profile: Flat SBS",
+                _ => "Profile: Cardboard"
+            };
+            var opticsRow = CreateActionRow(scrollContent, "HeadsetOpticsRow", 40f);
+            var profBtn = WindowChromeFactory.CreateGlassButton(opticsRow.transform, sprites, audio, "ViewerProfBtn", ProfileName(vrCtrl != null ? vrCtrl.ActiveViewerProfile : NexoraTheme.DefaultVrProfile), new Color(0.18f, 0.34f, 0.56f, 0.92f), 11, () =>
+            {
+                vrCtrl?.CycleViewerProfile();
+                if (_profileBtnLabel != null)
+                {
+                    _profileBtnLabel.text = ProfileName(vrCtrl != null ? vrCtrl.ActiveViewerProfile : NexoraTheme.DefaultVrProfile);
+                }
+            });
+            _profileBtnLabel = profBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            var vHandsBtn = WindowChromeFactory.CreateGlassButton(opticsRow.transform, sprites, audio, "VHandsBtn", $"3D Hands: {(_showVirtualHands ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 11, () =>
+            {
+                _showVirtualHands = !_showVirtualHands;
+                PlayerPrefs.SetInt(NexoraTheme.PrefShowVirtualHands, _showVirtualHands ? 1 : 0);
+                PlayerPrefs.Save();
+                if (_handsVisBtnLabel != null) _handsVisBtnLabel.text = $"3D Hands: {(_showVirtualHands ? "ON" : "OFF")}";
+            });
+            _handsVisBtnLabel = vHandsBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            var gazeBtn = WindowChromeFactory.CreateGlassButton(opticsRow.transform, sprites, audio, "HeadGazeBtn", $"Head Gaze: {(_headGazeFallback ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 11, () =>
+            {
+                _headGazeFallback = !_headGazeFallback;
+                PlayerPrefs.SetInt(NexoraTheme.PrefHeadGazeFallback, _headGazeFallback ? 1 : 0);
+                PlayerPrefs.Save();
+                if (_gazeBtnLabel != null) _gazeBtnLabel.text = $"Head Gaze: {(_headGazeFallback ? "ON" : "OFF")}";
+            });
+            _gazeBtnLabel = gazeBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            float initIpd = NexoraTheme.DefaultVrIpdMm;
+            float initFov = NexoraTheme.DefaultVrFov;
+            float initK1 = NexoraTheme.DefaultVrDistortionK1;
+            float initK2 = NexoraTheme.DefaultVrDistortionK2;
+            float initZoom = NexoraTheme.DefaultVrZoom;
+            float initBright = NexoraTheme.DefaultPassthroughBrightness;
+
+            var ipdCard = CreateSliderRow(scrollContent, sprites, "Headset IPD", $"{initIpd:F1} mm", 52f, 76f, initIpd, out _ipdVal, val =>
+            {
+                if (_ipdVal != null) _ipdVal.text = $"{val:F1} mm";
+                vrCtrl?.SetIpdMillimeters(val);
+            });
+            ipdCard.AddComponent<LayoutElement>().preferredHeight = 50f;
+
+            var fovCard = CreateSliderRow(scrollContent, sprites, "Headset FOV", $"{initFov:F0}°", 64f, 104f, initFov, out _fovVal, val =>
+            {
+                if (_fovVal != null) _fovVal.text = $"{val:F0}°";
+                vrCtrl?.SetFov(val);
+            });
+            fovCard.AddComponent<LayoutElement>().preferredHeight = 50f;
+
+            var k1Card = CreateSliderRow(scrollContent, sprites, "Lens Barrel K1", $"{initK1:0.00}", 0f, 0.55f, initK1, out _k1Val, val =>
+            {
+                if (_k1Val != null) _k1Val.text = $"{val:0.00}";
+                vrCtrl?.SetDistortionK1(val);
+            });
+            k1Card.AddComponent<LayoutElement>().preferredHeight = 50f;
+
+            var k2Card = CreateSliderRow(scrollContent, sprites, "Lens Warp K2", $"{initK2:0.00}", 0f, 0.35f, initK2, out _k2Val, val =>
+            {
+                if (_k2Val != null) _k2Val.text = $"{val:0.00}";
+                vrCtrl?.SetDistortionK2(val);
+            });
+            k2Card.AddComponent<LayoutElement>().preferredHeight = 50f;
+
+            var zoomCard = CreateSliderRow(scrollContent, sprites, "Eye Viewport Zoom", $"{Mathf.RoundToInt(initZoom * 100f)}%", 0.65f, 1.15f, initZoom, out _zoomVal, val =>
+            {
+                if (_zoomVal != null) _zoomVal.text = $"{Mathf.RoundToInt(val * 100f)}%";
+                vrCtrl?.SetDisplayZoom(val);
+            });
+            zoomCard.AddComponent<LayoutElement>().preferredHeight = 50f;
+
+            var brightCard = CreateSliderRow(scrollContent, sprites, "Passthrough Brightness", $"{Mathf.RoundToInt(initBright * 100f)}%", 0.15f, 1.25f, initBright, out _passBrightVal, val =>
+            {
+                if (_passBrightVal != null) _passBrightVal.text = $"{Mathf.RoundToInt(val * 100f)}%";
+                vrCtrl?.SetPassthroughBrightness(val);
+            });
+            brightCard.AddComponent<LayoutElement>().preferredHeight = 50f;
 
             // Sliders
             var opCard = CreateSliderRow(scrollContent, sprites, "Glass Translucency", $"{Mathf.RoundToInt(initOpacity * 100)}%", 0.40f, 0.95f, initOpacity, out _opacityVal, val =>
@@ -254,9 +389,37 @@ namespace Nexora.Apps
             _gfxBtnLabel = gfxBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             // Mode & Workspace Actions Row
+            var handModeRow = CreateActionRow(scrollContent, "HandModeRow", 40f);
+            NexoraOperatingMode curMode = arEnv != null ? arEnv.ActiveOperatingMode : NexoraTheme.DefaultPrimaryOperatingMode;
+            var modeBtn = WindowChromeFactory.CreateGlassButton(handModeRow.transform, sprites, audio, "CameraModeBtn", ModeShort(curMode), new Color(0.16f, 0.42f, 0.68f, 0.92f), 11, () =>
+            {
+                if (arEnv == null) return;
+                NexoraOperatingMode next = arEnv.ActiveOperatingMode switch
+                {
+                    NexoraOperatingMode.HeadsetMixedReality => NexoraOperatingMode.ImmersiveVr,
+                    NexoraOperatingMode.ImmersiveVr => NexoraOperatingMode.HandheldAr,
+                    NexoraOperatingMode.HandheldAr => NexoraOperatingMode.DeskMode,
+                    _ => NexoraOperatingMode.HeadsetMixedReality
+                };
+                arEnv.SetOperatingMode(next);
+                if (_modeBtnLabel != null) _modeBtnLabel.text = ModeShort(next);
+            });
+            _modeBtnLabel = modeBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            var autoCalBtn = WindowChromeFactory.CreateGlassButton(handModeRow.transform, sprites, audio, "AutoCalBtn", $"Auto Calib: {(_autoCalibratePinch ? "ON" : "OFF")}", NexoraTheme.ButtonNormal, 12, () =>
+            {
+                _autoCalibratePinch = !_autoCalibratePinch;
+                PlayerPrefs.SetInt(NexoraTheme.PrefAutoCalibratePinch, _autoCalibratePinch ? 1 : 0);
+                PlayerPrefs.Save();
+                if (_autoCalBtnLabel != null) _autoCalBtnLabel.text = $"Auto Calib: {(_autoCalibratePinch ? "ON" : "OFF")}";
+            });
+            _autoCalBtnLabel = autoCalBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            WindowChromeFactory.CreateGlassButton(handModeRow.transform, sprites, audio, "OpenDiagBtn", "Diagnostics", NexoraTheme.ButtonNormal, 12, () => onOpenDiagnostics?.Invoke());
+
             var actRow = CreateActionRow(scrollContent, "SpaceRow", 42f);
             WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "RecenterBtn", "Recenter", new Color(0.16f, 0.56f, 0.78f, 0.90f), 13, () => onRecenter?.Invoke());
-            WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "VrModeBtn", "SBS VR (Exp)", new Color(0.28f, 0.38f, 0.68f, 0.92f), 13, () => onToggleVrMode?.Invoke());
+            WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "VrModeBtn", "Headset / AR", new Color(0.28f, 0.38f, 0.68f, 0.92f), 13, () => onToggleVrMode?.Invoke());
             WindowChromeFactory.CreateGlassButton(actRow.transform, sprites, audio, "ResetBtn", "Reset Layout", new Color(0.45f, 0.24f, 0.58f, 0.88f), 13, () => onResetSpace?.Invoke());
 
             // Privacy, Local Data Purge & About NEXORA XR Card

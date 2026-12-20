@@ -109,6 +109,10 @@ namespace Nexora.UI
                 id, title, startOpen, allowClose, pixelSize, worldMetersPerPixel,
                 localPos, localRot, bodyImg, borderImg, shadowImg, badgeTmp);
 
+            var bodyDrag = bodyGo.AddComponent<SpatialDragHandle>();
+            bodyDrag.TargetWindow = win;
+            bodyDrag.Kind = SpatialInteractionKind.Move;
+
             var headerDrag = headerGo.AddComponent<SpatialDragHandle>();
             headerDrag.TargetWindow = win;
             headerDrag.Kind = SpatialInteractionKind.Move;

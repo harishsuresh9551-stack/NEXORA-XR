@@ -169,15 +169,21 @@ namespace Nexora.Input
         public float DualScaleRatioDelta;
         public float DualRotationDeltaDeg;
         public bool OpenPalmTriggered;
+        public bool PalmUpTriggered;
+        public bool RecenterTriggered;
         public bool ClosedFistTriggered;
         public int SwipeDirection; // -1 = Left, +1 = Right, 0 = None
         public int VerticalSwipeDirection; // -1 = Down, +1 = Up, 0 = None
+        public bool ScrollActive;
+        public Vector2 ScrollDelta;
+        public bool ThumbsUpTriggered;
         public RecognizedHandPose ActivePose;
         public float LastPrimaryPinchRatio;
     }
 
     /// <summary>
     /// Full dual-hand 21-landmark gesture recognizer with hysteresis, One-Euro pointer smoothing,
+    /// aspect-preserving camera mapping, two-finger smooth scrolling, thumbs-up media control,
     /// accidental-activation dwell guards, and sensitivity scaling.
     /// </summary>
     public sealed class DualHandGestureEvaluator
@@ -188,6 +194,9 @@ namespace Nexora.Input
         private float _pinchCloseRatio = 0.28f;
         private float _pinchReleaseRatio = 0.41f;
         private float _sensitivity = 1.15f;
+        private float _cameraAspect = 4f / 3f;
+        private float _screenAspect = 16f / 9f;
+        private bool _autoCalibrate = true;
 
         private bool _pinchRaw;
         private bool _pinchConfirmed;
@@ -200,8 +209,19 @@ namespace Nexora.Input
 
         private double _palmHoldStart = -1.0;
         private bool _palmFired;
+        private double _palmUpHoldStart = -1.0;
+        private bool _palmUpFired;
+        private double _recenterHoldStart = -1.0;
+        private bool _recenterFired;
+        private double _lastRecenterCooldown = -10.0;
         private double _fistHoldStart = -1.0;
         private bool _fistFired;
+        private double _thumbsUpHoldStart = -1.0;
+        private bool _thumbsUpFired;
+        private double _lastThumbsUpCooldown = -10.0;
+
+        private bool _scrollActive;
+        private Vector2 _prevScrollMid;
 
         private double _lastPinchDownTime = -10.0;
         private Vector2 _lastPinchDownPtr;
@@ -215,6 +235,35 @@ namespace Nexora.Input
             _pinchCloseRatio = Mathf.Clamp(pinchCloseRatio, 0.16f, 0.44f);
             _pinchReleaseRatio = Mathf.Clamp(_pinchCloseRatio + 0.13f, 0.28f, 0.60f);
             _sensitivity = Mathf.Clamp(sensitivity, 0.60f, 1.85f);
+        }
+
+        public void ConfigureCameraMapping(float cameraAspect, float screenAspect, bool autoCalibrate)
+        {
+            if (cameraAspect > 0.2f && cameraAspect < 5f) _cameraAspect = cameraAspect;
+            if (screenAspect > 0.2f && screenAspect < 5f) _screenAspect = screenAspect;
+            _autoCalibrate = autoCalibrate;
+        }
+
+        private Vector2 RemapAspectAndSensitivity(float normX, float normYTopDown)
+        {
+            float vx = normX;
+            float vy = 1f - normYTopDown;
+
+            // Match aspect-fill cropping of the camera background so pointer reaches all screen corners naturally
+            if (_screenAspect > _cameraAspect + 0.02f)
+            {
+                float visibleYFrac = Mathf.Clamp(_cameraAspect / _screenAspect, 0.35f, 1f);
+                vy = 0.5f + (vy - 0.5f) / visibleYFrac;
+            }
+            else if (_cameraAspect > _screenAspect + 0.02f)
+            {
+                float visibleXFrac = Mathf.Clamp(_screenAspect / _cameraAspect, 0.35f, 1f);
+                vx = 0.5f + (vx - 0.5f) / visibleXFrac;
+            }
+
+            vx = Mathf.Clamp01(0.5f + (vx - 0.5f) * _sensitivity);
+            vy = Mathf.Clamp01(0.5f + (vy - 0.5f) * _sensitivity);
+            return new Vector2(vx, vy);
         }
 
         public DualHandGestureOutput Evaluate(DualHandFrameData frame)
@@ -239,18 +288,19 @@ namespace Nexora.Input
             double t = frame.TimestampSeconds;
             output.HasPrimaryHand = true;
 
-            // 1. Index finger pointing virtual cursor with adjustable sensitivity around viewport center
+            // 1. Index finger pointing virtual cursor with aspect-preserving remap + adjustable sensitivity
             Vector3 tip = h0.IndexTipNorm;
-            float rawVx = Mathf.Clamp01(0.5f + (tip.x - 0.5f) * _sensitivity);
-            float rawVy = Mathf.Clamp01(0.5f + ((1f - tip.y) - 0.5f) * _sensitivity);
-            Vector2 smoothedPtr = new Vector2(_ptrX.Update(rawVx, t), _ptrY.Update(rawVy, t));
+            Vector2 mapped = RemapAspectAndSensitivity(tip.x, tip.y);
+            Vector2 smoothedPtr = new Vector2(_ptrX.Update(mapped.x, t), _ptrY.Update(mapped.y, t));
             output.SmoothedViewportPointer = smoothedPtr;
 
-            // 2. Evaluate closed fist before pinch so curling all fingers into a fist never fires accidental clicks
+            // 2. Evaluate closed fist, thumbs up, and two-finger scroll before pinch to avoid accidental clicks
             bool fist = h0.IsClosedFist();
+            bool thumbsUp = h0.IsThumbsUpPose();
+            bool twoFinger = !fist && !thumbsUp && !_pinchConfirmed && h0.IsTwoFingerScrollPose();
             float ratio0 = h0.ComputeNormalizedPinchRatio();
             output.LastPrimaryPinchRatio = ratio0;
-            bool nextPinch0 = !fist && ratio0 < (_pinchRaw ? _pinchReleaseRatio : _pinchCloseRatio);
+            bool nextPinch0 = !fist && !thumbsUp && !twoFinger && ratio0 < (_pinchRaw ? _pinchReleaseRatio : _pinchCloseRatio);
             if (nextPinch0 && !_pinchRaw)
             {
                 _pinchStartTime = t;
@@ -285,7 +335,7 @@ namespace Nexora.Input
             _pinchRaw = nextPinch0;
             output.IsPinching = _pinchConfirmed;
 
-            // 3. Dual-hand pinch resize + two-handed rotation
+            // 3. Dual-hand gestures: Two-hand pinch resize/rotate OR Dual Open Palms -> Dedicated Recenter
             if (h1 != null && h1.IsTracked)
             {
                 output.HasDualHands = true;
@@ -319,11 +369,35 @@ namespace Nexora.Input
                     output.DualPinching = true;
                     output.ActivePose = RecognizedHandPose.Pinch;
                     _palmHoldStart = -1.0;
+                    _palmUpHoldStart = -1.0;
+                    _recenterHoldStart = -1.0;
+                    _fistHoldStart = -1.0;
+                    return output;
+                }
+
+                if (!fist && !h1.IsClosedFist() && h0.CountExtendedFingers() >= 4 && h1.CountExtendedFingers() >= 4)
+                {
+                    if (_recenterHoldStart < 0.0)
+                    {
+                        _recenterHoldStart = t;
+                        _recenterFired = false;
+                    }
+                    else if (!_recenterFired && t - _recenterHoldStart >= 0.60 && t - _lastRecenterCooldown >= 1.5)
+                    {
+                        _recenterFired = true;
+                        _lastRecenterCooldown = t;
+                        output.RecenterTriggered = true;
+                    }
+                    output.ActivePose = RecognizedHandPose.DualOpenPalmRecenter;
+                    _palmHoldStart = -1.0;
+                    _palmUpHoldStart = -1.0;
                     _fistHoldStart = -1.0;
                     return output;
                 }
             }
             _dualPinchActive = false;
+            _recenterHoldStart = -1.0;
+            _recenterFired = false;
 
             if (output.DoublePinchTriggered)
             {
@@ -338,20 +412,98 @@ namespace Nexora.Input
                 output.ActivePose = RecognizedHandPose.Pinch;
                 _palmHoldStart = -1.0;
                 _fistHoldStart = -1.0;
+                _thumbsUpHoldStart = -1.0;
+                _scrollActive = false;
                 return output;
             }
 
-            // 4. Open palm hold (>= 0.45s) -> Open Launcher
-            int extended = h0.CountExtendedFingers();
-
-            if (extended >= 4 && !fist)
+            // 4. Two-finger continuous scrolling (Index + Middle extended, Ring + Pinky curled)
+            if (twoFinger)
             {
+                Vector2 rawMid = h0.GetTwoFingerMidpointNorm();
+                Vector2 mid = new Vector2(rawMid.x, 1f - rawMid.y);
+                if (!_scrollActive)
+                {
+                    _scrollActive = true;
+                    _prevScrollMid = mid;
+                }
+                else
+                {
+                    Vector2 delta = mid - _prevScrollMid;
+                    _prevScrollMid = mid;
+                    if (delta.sqrMagnitude > 0.000015f)
+                    {
+                        output.ScrollDelta = new Vector2(
+                            Mathf.Clamp(delta.x * 2.2f, -0.25f, 0.25f),
+                            Mathf.Clamp(delta.y * 2.8f, -0.25f, 0.25f));
+                    }
+                }
+                output.ScrollActive = true;
+                output.ActivePose = RecognizedHandPose.TwoFingerScroll;
+                _palmHoldStart = -1.0;
+                _fistHoldStart = -1.0;
+                _thumbsUpHoldStart = -1.0;
+                return output;
+            }
+            _scrollActive = false;
+
+            // 5. Thumbs-up hold (>= 0.45s, 1.0s cooldown) -> Toggle Media / YouTube Play/Pause
+            if (thumbsUp)
+            {
+                if (_thumbsUpHoldStart < 0.0)
+                {
+                    _thumbsUpHoldStart = t;
+                    _thumbsUpFired = false;
+                }
+                else if (!_thumbsUpFired && t - _thumbsUpHoldStart >= 0.45 && t - _lastThumbsUpCooldown >= 1.0)
+                {
+                    _thumbsUpFired = true;
+                    _lastThumbsUpCooldown = t;
+                    output.ThumbsUpTriggered = true;
+                }
+                output.ActivePose = RecognizedHandPose.ThumbsUp;
+                _palmHoldStart = -1.0;
+                _fistHoldStart = -1.0;
+                return output;
+            }
+            _thumbsUpHoldStart = -1.0;
+            _thumbsUpFired = false;
+
+            // 6. Open palm hold facing camera (>= 0.48s) -> Open Launcher
+            int extended = h0.CountExtendedFingers();
+            if (_autoCalibrate && extended >= 4 && !fist && ratio0 > 0.42f && ratio0 < 1.30f)
+            {
+                float targetClose = Mathf.Clamp(ratio0 * 0.34f, 0.22f, 0.33f);
+                _pinchCloseRatio = Mathf.Lerp(_pinchCloseRatio, targetClose, 0.015f);
+                _pinchReleaseRatio = Mathf.Clamp(_pinchCloseRatio + 0.13f, 0.32f, 0.56f);
+            }
+
+            if (extended >= 4 && !fist && h0.IsPalmUpPose())
+            {
+                if (_palmUpHoldStart < 0.0)
+                {
+                    _palmUpHoldStart = t;
+                    _palmUpFired = false;
+                }
+                else if (!_palmUpFired && t - _palmUpHoldStart >= 0.45)
+                {
+                    _palmUpFired = true;
+                    output.PalmUpTriggered = true;
+                }
+                output.ActivePose = RecognizedHandPose.PalmUp;
+                _palmHoldStart = -1.0;
+                _palmFired = false;
+            }
+            else if (extended >= 4 && !fist && h0.IsPalmFacingCamera())
+            {
+                _palmUpHoldStart = -1.0;
+                _palmUpFired = false;
                 if (_palmHoldStart < 0.0)
                 {
                     _palmHoldStart = t;
                     _palmFired = false;
                 }
-                else if (!_palmFired && t - _palmHoldStart >= 0.45)
+                else if (!_palmFired && t - _palmHoldStart >= 0.48)
                 {
                     _palmFired = true;
                     output.OpenPalmTriggered = true;
@@ -362,9 +514,11 @@ namespace Nexora.Input
             {
                 _palmHoldStart = -1.0;
                 _palmFired = false;
+                _palmUpHoldStart = -1.0;
+                _palmUpFired = false;
             }
 
-            // 5. Closed fist hold (>= 0.55s) -> Hide/Toggle Interface
+            // 7. Closed fist hold (>= 0.55s) -> Minimize focused window
             if (fist)
             {
                 if (_fistHoldStart < 0.0)
@@ -385,7 +539,7 @@ namespace Nexora.Input
                 _fistFired = false;
             }
 
-            // 6. Swipe left / right -> Switch applications (when not gripping fist)
+            // 8. Swipe left / right -> Switch applications (when not gripping fist or palm held)
             if (!fist)
             {
                 Vector2 wristPtr = new Vector2(h0.WristNorm.x, 1f - h0.WristNorm.y);
@@ -436,8 +590,15 @@ namespace Nexora.Input
             _dualPinchActive = false;
             _palmHoldStart = -1.0;
             _palmFired = false;
+            _palmUpHoldStart = -1.0;
+            _palmUpFired = false;
+            _recenterHoldStart = -1.0;
+            _recenterFired = false;
             _fistHoldStart = -1.0;
             _fistFired = false;
+            _thumbsUpHoldStart = -1.0;
+            _thumbsUpFired = false;
+            _scrollActive = false;
             _prevSwipeTime = -1.0;
         }
     }

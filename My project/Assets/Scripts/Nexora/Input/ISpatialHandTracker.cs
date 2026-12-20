@@ -15,12 +15,26 @@ namespace Nexora.Input
         Pointing,
         Pinch,
         DoublePinch,
+        TwoFingerScroll,
+        ThumbsUp,
         OpenPalm,
+        PalmUp,
+        DualOpenPalmRecenter,
         ClosedFist,
         SwipeLeft,
         SwipeRight,
         SwipeUp,
         SwipeDown
+    }
+
+    public enum AirCursorState
+    {
+        Idle,
+        Hover,
+        Selected,
+        Dragging,
+        Scrolling,
+        TrackingLost
     }
 
     public struct HandFrameData
@@ -96,6 +110,64 @@ namespace Nexora.Input
                 if (dTip > palmRef * 1.15f) return false;
             }
             return true;
+        }
+
+        public bool IsTwoFingerScrollPose()
+        {
+            Vector2 wrist = NormalizedLandmarks[0];
+            bool idxExt = Vector2.Distance(wrist, NormalizedLandmarks[8]) > Vector2.Distance(wrist, NormalizedLandmarks[6]) * 1.14f;
+            bool midExt = Vector2.Distance(wrist, NormalizedLandmarks[12]) > Vector2.Distance(wrist, NormalizedLandmarks[10]) * 1.14f;
+            bool ringCurl = Vector2.Distance(wrist, NormalizedLandmarks[16]) <= Vector2.Distance(wrist, NormalizedLandmarks[14]) * 1.06f;
+            bool pinkyCurl = Vector2.Distance(wrist, NormalizedLandmarks[20]) <= Vector2.Distance(wrist, NormalizedLandmarks[18]) * 1.06f;
+            return idxExt && midExt && ringCurl && pinkyCurl;
+        }
+
+        public Vector2 GetTwoFingerMidpointNorm()
+        {
+            return new Vector2(
+                (NormalizedLandmarks[8].x + NormalizedLandmarks[12].x) * 0.5f,
+                (NormalizedLandmarks[8].y + NormalizedLandmarks[12].y) * 0.5f);
+        }
+
+        public bool IsThumbsUpPose()
+        {
+            Vector2 wrist = NormalizedLandmarks[0];
+            float palmRef = Mathf.Max(0.03f, Vector2.Distance(wrist, NormalizedLandmarks[9]));
+            // All 4 non-thumb fingers folded toward palm
+            int[] tips = { 8, 12, 16, 20 };
+            for (int i = 0; i < 4; i++)
+            {
+                if (Vector2.Distance(wrist, NormalizedLandmarks[tips[i]]) > palmRef * 1.22f) return false;
+            }
+            // Thumb clearly extended upward above thumb MCP/index MCP (smaller normalized Y = higher in image)
+            float thumbUpDelta = NormalizedLandmarks[5].y - NormalizedLandmarks[4].y;
+            float thumbClearance = Vector2.Distance(NormalizedLandmarks[4], NormalizedLandmarks[5]);
+            return thumbUpDelta > palmRef * 0.42f && thumbClearance > palmRef * 0.62f;
+        }
+
+        public Vector3 ComputePalmNormal()
+        {
+            Vector3 vA = NormalizedLandmarks[5] - NormalizedLandmarks[0];
+            Vector3 vB = NormalizedLandmarks[17] - NormalizedLandmarks[0];
+            Vector3 n = Vector3.Cross(vA, vB);
+            return n.sqrMagnitude > 1e-6f ? n.normalized : Vector3.forward;
+        }
+
+        public bool IsPalmFacingCamera()
+        {
+            Vector3 n = ComputePalmNormal();
+            float palmRef = Mathf.Max(0.03f, Vector2.Distance(NormalizedLandmarks[0], NormalizedLandmarks[9]));
+            float verticalSpan = NormalizedLandmarks[0].y - NormalizedLandmarks[9].y; // positive = fingers pointing up
+            return Mathf.Abs(n.z) >= 0.38f && verticalSpan >= palmRef * 0.42f;
+        }
+
+        public bool IsPalmUpPose()
+        {
+            if (CountExtendedFingers() < 4 || IsClosedFist()) return false;
+            float palmRef = Mathf.Max(0.03f, Vector2.Distance(NormalizedLandmarks[0], NormalizedLandmarks[9]));
+            float verticalSpan = Mathf.Abs(NormalizedLandmarks[0].y - NormalizedLandmarks[9].y);
+            float fingerSlopeY = Mathf.Abs(NormalizedLandmarks[8].y - NormalizedLandmarks[0].y);
+            return verticalSpan < palmRef * 0.55f && fingerSlopeY < palmRef * 0.85f;
         }
 
         public void CopyFrom(SingleHandLandmarks other)

@@ -1,15 +1,19 @@
 # NEXORA XR
 
-**Mixed-Reality Spatial Computing Workspace for Android**  
+**Mixed-Reality Spatial Computing Headset & Smartphone OS for Android**  
 Designed by **HARISH SAI KRISHNAN**
 
 ---
 
 ## Overview
 
-**NEXORA XR** is a native Android Mixed-Reality (MR) workspace built with **Unity 6.7 LTS (`6000.7.0f1`)**, **AR Foundation (`6.7.1`)**, **Google ARCore XR Plug-in (`6.7.1`)**, **Universal Render Pipeline (`17.7.0`)**, and **Input System (`6.7.0`)**.
+**NEXORA XR** transforms an ordinary Android smartphone and an affordable VR headset enclosure into a hands-free Mixed-Reality (MR) spatial computer built with **Unity 6.7 LTS (`6000.7.0f1`)**, **AR Foundation (`6.7.1`)**, **Google ARCore XR Plug-in (`6.7.1`)**, **Universal Render Pipeline (`17.7.0`)**, and **Input System (`6.7.0`)**.
 
-It renders the smartphone's live rear camera feed fullscreen in landscape orientation and anchors a curved, translucent floating spatial cockpit directly into physical 3D space—combining spatial window manipulation with practical everyday productivity apps. On devices without ARCore support, the application launches in a clearly indicated **3D Spatial Fallback Mode**.
+Four unified operating modes switch dynamically at runtime without reloading scenes:
+1. **Headset Mixed Reality Mode (Primary, `NEXORA_XR_Headset.unity`):** Binocular side-by-side stereoscopic rendering with `NEXORA/VrBarrelDistortion` lens correction, OLED black bezels, `AttitudeSensor` 3DoF head tracking, shared rear-camera passthrough, and controller-free 21-joint MediaPipe air-hand interaction.
+2. **Immersive VR Mode:** Full 360° Virtual Theater & Nebula environment for Virtual Cinema and distraction-free spatial computing.
+3. **Handheld AR Mode (`NEXORA_XR_Workspace.unity`):** Fullscreen ARCore 6DoF plane detection, depth occlusion, light estimation, and world-anchored floating windows.
+4. **Desk Stand Mode:** Front-facing camera hands-free operation while mounted on a desk stand.
 
 ---
 
@@ -20,31 +24,40 @@ All core runtime C# systems live inside the `Nexora.Runtime` assembly ([My proje
 | Layer | Scripts | Responsibilities |
 |---|---|---|
 | **Core & Visuals** | `NexoraTheme.cs`, `ProceduralGlassSprites.cs`, `NexoraAudioSynth.cs` | Color/spacing tokens, procedural SDF 9-slice rounded glass panels, specular rims, soft shadows, and procedural UI/timer chimes |
-| **XR & Experimental VR** | `NexoraAREnvironment.cs`, `ARPlaneVisualizerLite.cs`, `ExperimentalImmersiveVrController.cs`, `NexoraVrLensDistortion.shader` | Fullscreen rear-camera passthrough, Android runtime camera permission, 6DoF ARCore tracking & recovery, H/V plane detection, environmental light estimation, depth occlusion (`AROcclusionManager`), tracking quality scoring, world anchors, unsupported fallback, and optional **Stereoscopic SBS VR Mode** (dual eye cameras, IMU gyro tracking, barrel lens K1/IPD controls, gaze dwell selection, 360° dome, and safety notice) |
-| **MediaPipe, Voice & AI** | `ISpatialHandTracker.cs`, `GestureFilterPipeline.cs`, `MediaPipeAndroidHandTracker.cs`, `SpatialHandGestureRouter.cs`, `ArCameraCpuFrameProvider.cs`, `NexoraHandLandmarkerBridge.java`, `NexoraVoiceCommandController.cs`, `NexoraAutonomousAgent.cs`, `NexoraAndroidSystemBridge.java` | Android `com.google.mediapipe:tasks-vision:0.10.26.1` (`HandLandmarker` 2-hand × 21-landmark async runner over ARCore `XRCpuImage` RGBA frames), full gesture state machine, Android `SpeechRecognizer` voice commands, Android `ACTION_OPEN_DOCUMENT` picker, thermal/battery telemetry, spatial overlap avoidance, and adaptive quality scaling |
-| **Spatial UI & Apps** | `SpatialWindow.cs`, `CurvedPanelEffect.cs`, `WorkspaceLayoutStore.cs`, `WindowChromeFactory.cs`, `NexoraWorkspaceController.cs`, `MediaPlayerApp.cs`, `GalleryApp.cs`, `DocumentReaderApp.cs`, `WhiteboardApp.cs`, `ModelViewerApp.cs`, `SpatialBrowserApp.cs`, `LauncherController.cs`, `DiagnosticsApp.cs`, `CurvedDockController.cs`, `NotesApp.cs`, `CalculatorApp.cs`, `ClockApp.cs`, `SettingsApp.cs` | 10+ productivity & utility modules: Curved Cinema Media Player (local scan, picker, volume, speed), Gallery (slideshow, rotate, zoom), PDF & Doc Reader (`PdfRenderer`), Whiteboard (air drawing, undo/redo, PNG export), 3D Viewer (`.obj` import, wireframe, AR spawn), Searchable Notes, Scientific Calculator, Clock & Calendar, Secure External Browser Companion, Scrollable Launcher, 12-pod Curved Dock, Privacy/Settings, and Live Diagnostics |
+| **XR & Headset Stereo Engine** | `NexoraAREnvironment.cs`, `ARPlaneVisualizerLite.cs`, `ExperimentalImmersiveVrController.cs`, `NexoraVrLensDistortion.shader` | Unified 4-mode lifecycle (`HeadsetMixedReality`, `ImmersiveVr`, `HandheldAr`, `DeskMode`), binocular SBS left/right eye cameras (`IPD`, `FOV`, `K1`/`K2` lens barrel warp, zoom, 4 viewer profiles, OLED black mask), `AttitudeSensor` / gyro 3DoF head tracking, rear `WebCamTexture` passthrough quad, 6DoF ARCore plane/anchor/depth occlusion, environmental light estimation, and head-gaze dwell fallback |
+| **MediaPipe, WebView & Native Bridge** | `ISpatialHandTracker.cs`, `GestureFilterPipeline.cs`, `MediaPipeAndroidHandTracker.cs`, `SpatialHandGestureRouter.cs`, `HeadsetVirtualHandVisualizer.cs`, `ArCameraCpuFrameProvider.cs`, `NexoraHandLandmarkerBridge.java`, `AndroidWebViewTextureBridge.cs`, `NexoraOffscreenWebViewPlugin.java`, `NexoraVoiceCommandController.cs`, `NexoraAutonomousAgent.cs`, `NexoraAndroidSystemBridge.java` | Single-stream camera acquisition (`ArCoreRearCpu`, `HeadsetRearWebCam`, `DeskFrontWebCam`), Android `com.google.mediapipe:tasks-vision:0.10.26.1` (2-hand × 21-landmark async runner), stereo 3D cursor + virtual hand skeleton visualizer, Android `VirtualDisplay` + `Presentation` + `ImageReader` offscreen Chromium WebView texture streaming (`Canvas` fallback), `SpeechRecognizer` voice control, `ACTION_OPEN_DOCUMENT` picker, and adaptive render scaling |
+| **Spatial UI & Apps** | `SpatialWindow.cs`, `CurvedPanelEffect.cs`, `WorkspaceLayoutStore.cs`, `WindowChromeFactory.cs`, `NexoraWorkspaceController.cs`, `MediaPlayerApp.cs`, `YouTubeApp.cs`, `SpatialBrowserApp.cs`, `SpatialVirtualKeyboard.cs`, `GalleryApp.cs`, `DocumentReaderApp.cs`, `WhiteboardApp.cs`, `ModelViewerApp.cs`, `LauncherController.cs`, `DiagnosticsApp.cs`, `CurvedDockController.cs`, `NotesApp.cs`, `CalculatorApp.cs`, `ClockApp.cs`, `SettingsApp.cs` | 14+ productivity & spatial OS modules: **NEXORA YouTube** (search, categories, HTML5 playback/seek, Cinema mode), multi-tab **Spatial Browser** (offscreen Chromium texture + tabs/bookmarks/drag scroll), **Virtual Keyboard** (air-pinch QWERTY + Shift + `123/#+=`), Curved **Media Cinema** (flat/curved geometry, distance steppers, backdrop dim), **Gallery**, **PDF Reader**, **Whiteboard**, **3D Viewer**, **Notes**, **Calculator**, **Clock & Calendar**, **Settings**, **Diagnostics** (hidden by default), **App Launcher**, and 14-pod **Curved Dock** |
 
 Automated Unity Editor tooling lives under [My project/Assets/Editor/](My%20project/Assets/Editor/):
 - `ProjectBootstrap/PackageInstaller.cs` — Headless UPM resolver for XR Management, AR Foundation, and ARCore
 - `Nexora/NexoraProjectConfigurator.cs` — Automated Android (`IL2CPP`, `ARM64`, API 26+, Landscape, OpenGLES3/Vulkan), XR Plug-in Management (`ARCoreLoader` optional), and URP (`ARBackgroundRendererFeature` + `ARCommandBufferSupportRendererFeature`) configuration
-- `Nexora/NexoraAndroidManifestPostprocessor.cs` — `IPostGenerateGradleAndroidProject` injector guaranteeing `CAMERA`, `RECORD_AUDIO`, `READ_MEDIA_VIDEO`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`), optional `android.hardware.camera.ar`, and Android 11+ `<queries>` (`android.speech.RecognitionService`, `https` `ACTION_VIEW`)
-- `Nexora/NexoraSceneAndBuildAutomation.cs` — Procedural scene/prefab generator (`NEXORA_XR_Workspace.unity`) and Android APK build automation (`Builds/Android/NEXORA-XR.apk`, package `com.harish.nexoraxr`)
+- `Nexora/NexoraAndroidManifestPostprocessor.cs` — `IPostGenerateGradleAndroidProject` injector guaranteeing `CAMERA`, `INTERNET`, `RECORD_AUDIO`, `HIGH_SAMPLING_RATE_SENSORS`, `READ_MEDIA_VIDEO`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`), optional `android.hardware.camera.ar`, and Android 11+ `<queries>` (`android.speech.RecognitionService`, `https` `ACTION_VIEW`)
+- `Nexora/NexoraSceneAndBuildAutomation.cs` — Procedural scene/prefab generator (`NEXORA_XR_Headset.unity` as primary scene index `0`, `NEXORA_XR_Workspace.unity` as scene index `1`) and Android APK build automation (`Builds/Android/NEXORA-XR.apk`, package `com.harish.nexoraxr`)
 
 ---
 
-## Screenshots (Captured from Unity PlayMode Renders)
+## Screenshots & LinkedIn Showcase Visuals
+
+### Unity PlayMode Stereo SBS & Spatial Renders
+| Binocular Headset SBS Lens Distortion | Headset YouTube, Chrome & Virtual Keyboard |
+|---|---|
+| ![Headset Stereo SBS](docs/screenshots/nexora-headset-sbs.png) | ![Headset M6 YouTube Browser](docs/screenshots/nexora-headset-m6.png) |
 
 | Animated Startup Welcome | Default Mixed-Reality Cockpit |
 |---|---|
 | ![Startup Experience](docs/screenshots/nexora-startup.png) | ![Default Workspace](docs/screenshots/nexora-default.png) |
 
-| Spatial Apps & Browser Companion | Clock & Calendar / Settings |
-|---|---|
-| ![Spatial Browser](docs/screenshots/nexora-browser-apps.png) | ![Clock and Settings](docs/screenshots/nexora-clock-settings.png) |
-
-| Gallery & PDF Reader | AIRSCRIBE Whiteboard & 3D Viewer |
+| Gallery & PDF Reader | Spatial Whiteboard & 3D Viewer |
 |---|---|
 | ![Gallery and Docs](docs/screenshots/nexora-gallery-docs.png) | ![Whiteboard and 3D](docs/screenshots/nexora-board-3d.png) |
+
+### Architecture & Product Showcase Deck ([docs/linkedin_showcase/](docs/linkedin_showcase/))
+- [01_nexora_xr_hero_overview.png](docs/linkedin_showcase/01_nexora_xr_hero_overview.png) — Hero Smartphone + VR Headset Spatial Overview
+- [02_frontend_spatial_ui_architecture.png](docs/linkedin_showcase/02_frontend_spatial_ui_architecture.png) — Frontend & Spatial UI Architecture (`Unity 6.7` + URP SBS)
+- [03_backend_cv_android_pipeline.png](docs/linkedin_showcase/03_backend_cv_android_pipeline.png) — Backend, MediaPipe CV & Offscreen Chromium Pipeline
+- [04_how_ar_works_on_phone.png](docs/linkedin_showcase/04_how_ar_works_on_phone.png) — How Mixed-Reality AR & 21-Joint Hand Tracking Work
+- [05_youtube_and_chrome_spatial_browsing.png](docs/linkedin_showcase/05_youtube_and_chrome_spatial_browsing.png) — YouTube & Chrome Spatial Web Browsing with Virtual Keyboard
+- [06_vr_headset_and_ecosystem.png](docs/linkedin_showcase/06_vr_headset_and_ecosystem.png) — Wearable VR Headset Mode & Complete Spatial OS Ecosystem
 
 ---
 
@@ -84,12 +97,12 @@ Run tests or build `Builds/Android/NEXORA-XR.apk` directly via Unity batchmode:
 $unity = "C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe"
 $proj  = "$PWD\My project"
 
-# Run EditMode & PlayMode automated tests (keep Unity Hub running for local licensing IPC)
-Start-Process -FilePath $unity -ArgumentList "-batchmode","-nographics","-projectPath","`"$proj`"","-runTests","-testPlatform","EditMode","-testResults","`"$proj\Logs\EditModeResults.xml`"" -NoNewWindow -Wait
+# Run EditMode & PlayMode automated tests (keep Unity Hub running for local licensing IPC; omit -nographics)
+Start-Process -FilePath $unity -ArgumentList "-batchmode","-projectPath","`"$proj`"","-runTests","-testPlatform","EditMode","-testResults","`"$proj\Logs\EditModeResults.xml`"" -NoNewWindow -Wait
 Start-Process -FilePath $unity -ArgumentList "-batchmode","-projectPath","`"$proj`"","-runTests","-testPlatform","PlayMode","-testResults","`"$proj\Logs\PlayModeResults.xml`"" -NoNewWindow -Wait
 
 # Build Final Android APK (Builds/Android/NEXORA-XR.apk)
-Start-Process -FilePath $unity -ArgumentList "-batchmode","-nographics","-quit","-projectPath","`"$proj`"","-executeMethod","Nexora.Editor.NexoraSceneAndBuildAutomation.BuildDevelopmentApk","-logFile","`"$proj\Logs\unity_apk_build.log`"" -NoNewWindow -Wait
+Start-Process -FilePath $unity -ArgumentList "-batchmode","-quit","-projectPath","`"$proj`"","-executeMethod","Nexora.Editor.NexoraSceneAndBuildAutomation.BuildDevelopmentApk","-logFile","`"$proj\Logs\unity_apk_build.log`"" -NoNewWindow -Wait
 ```
 
 ### Install on Android Device

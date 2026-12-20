@@ -2,11 +2,19 @@
 
 All notable milestones in **NEXORA XR** (`Designed by HARISH SAI KRISHNAN`) are documented in this file.
 
+## [1.1.0-headset-dev] - 2026-12-20
+### Added & Upgraded
+- **Wearable Headset Mixed Reality Mode (Primary Startup Scene `NEXORA_XR_Headset.unity`):** Added full binocular SBS rendering (`VrLeftEyeCamera`, `VrRightEyeCamera`, cyclopean `HeadCenterRayCamera`), updated `NEXORA/VrBarrelDistortion` with pure `(0,0,0)` OLED lens mask, added 4 `HeadsetViewerProfile` presets (`CardboardV2`, `GenericVrBox`, `WideFovHeadset`, `FlatSplit`), `AttitudeSensor`/gyro yaw recentering, shared single-stream `HeadsetRearWebCam` (`1280x720`) passthrough quad, and hand-suppressed head-gaze dwell fallback.
+- **Stereoscopic 3D Hand Rig & Expanded Gesture OS:** Added `HeadsetVirtualHandVisualizer.cs` rendering a depth-placed 3D world cursor and translucent 21-landmark finger wireframes visible across both eye cameras, plus `PalmUp` (Dock toggle), `DualOpenPalmRecenter` (workspace + head recenter), and `DoublePinch` window maximize/restore.
+- **Offscreen Chromium Texture WebView (`YouTube` & Multi-Tab `Spatial Browser`):** Implemented `NexoraOffscreenWebViewPlugin.java` (`VirtualDisplay` + `Presentation` + `ImageReader` RGBA + automatic offscreen `Canvas` fallback) and `AndroidWebViewTextureBridge.cs` with `SpatialWebSurfaceInput` `MotionEvent` forwarding, upgrading `SpatialBrowserApp.cs` (4 tabs, bookmarks, Google Search omnibox) and adding dedicated `YouTubeApp.cs` (search, categories, HTML5 playback/seek/mute, Cinema dimming).
+- **3D Spatial Virtual Keyboard & Virtual Cinema:** Added `SpatialVirtualKeyboard.cs` (air-pinch QWERTY, Shift, `123/#+=`, `.com`, `https://`, target routing into Browser URL, YouTube Search, Web `<input>`, and Notes) and upgraded `MediaPlayerApp.cs` with Curved/Flat switch, screen distance `-`/`+`, passthrough/dome backdrop toggle, and theater dimming.
+- **Android Build, Verification & Showcase Docs:** Added `INTERNET` and `HIGH_SAMPLING_RATE_SENSORS` to `NexoraAndroidManifestPostprocessor.cs`, added `link.xml` collider preservation, fixed Java/lifecycle stability bugs, verified **16/16 EditMode** & **2/2 PlayMode** tests, rebuilt `Builds/Android/NEXORA-XR.apk` (`84,370,468` bytes / `80.46 MB`, SHA-256 `3C786114B75AE00D32E799058A10994F5DB2769927FAD2F7979B1A9FD373AB4E`), and created 6 non-AI `1920x1080` architectural/device showcase visuals in `docs/linkedin_showcase/`.
+
 ## [1.0.1-dev] - 2026-12-16
 ### Added & Improved
 - **Animated Startup Experience & App Lifecycle:** Added animated translucent startup splash card (`NEXORA XR · Designed by HARISH SAI KRISHNAN` with smooth progress fill on `ScreenSpaceCamera`) plus `OnApplicationPause` lifecycle handling across `NexoraWorkspaceController`, `NexoraAREnvironment`, and `ArCameraCpuFrameProvider` (auto-pausing media, saving layout, resetting CPU frame bridge, and re-checking Android Camera permissions on resume).
 - **Spatial Window Controls (`F` & `M`):** Added per-window smooth **View-Following (`F`)** vs **World-Locked** toggle and **Maximize (`M`)** chrome buttons cleanly in `WindowChromeFactory` & `SpatialWindow`.
-- **AIRSCRIBE Spatial Whiteboard Upgrades:** Added **Rainbow Brush**, **Shape Tools** (`Free`, `Line`, `Circle`, `Rect` with live drag preview), and **Transparent Canvas (`alpha = 0`) + Transparent PNG Export** alongside frosted slate backdrop toggle (`ClearBG`/`SlateBG`).
+- **Spatial Whiteboard Upgrades:** Added **Rainbow Brush**, **Shape Tools** (`Free`, `Line`, `Circle`, `Rect` with live drag preview), and **Transparent Canvas (`alpha = 0`) + Transparent PNG Export** alongside frosted slate backdrop toggle (`ClearBG`/`SlateBG`).
 - **Notes Safety & Verification:** Added 3-second two-tap inline **`Delete -> Confirm?`** guard in `NotesApp`, expanded `NexoraEditModeTests` (**12/12 passed**) and `NexoraPlayModeTests` (**1/1 passed**, `16.56 ms` / `60.4 FPS`), rebuilt `Builds/Android/NEXORA-XR.apk` (`83,930,882` bytes / `80.04 MB`, SHA-256 `43E527D96E37D1D0338A65C9A69C24AF040F29EF425476FF37851608AFADE6F6`), and preserved `NEXORA-XR-v1.0.0-backup.apk`.
 
 ## [1.0.0] - 2026-12-16

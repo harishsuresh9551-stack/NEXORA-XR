@@ -31,8 +31,10 @@ namespace Nexora.XR
 
         [Header("Workspace Root")]
         [SerializeField] private Transform workspaceRoot;
-        [SerializeField] private float defaultWorkspaceDistance = 1.45f;
-        [SerializeField] private float workspaceEyeOffsetY = -0.04f;
+        [SerializeField] private float defaultWorkspaceDistance = 1.75f;
+        [SerializeField] private float workspaceEyeOffsetY = -0.02f;
+        [SerializeField] private bool useSceneDefaultOperatingMode;
+        [SerializeField] private Core.NexoraOperatingMode sceneDefaultOperatingMode = Core.NexoraOperatingMode.HeadsetMixedReality;
 
         private readonly List<ARRaycastHit> _raycastHits = new List<ARRaycastHit>(8);
         private ARAnchor _workspaceAnchor;
@@ -54,12 +56,18 @@ namespace Nexora.XR
         private float _fallbackPitch;
         private float _estimatedBrightness = 1.0f;
         private float _estimatedColorTempKelvin = 6500f;
+        private float _reticleCheckTimer;
+        private Core.NexoraOperatingMode _operatingMode = Core.NexoraOperatingMode.HandheldAr;
 
         public ARSessionState SessionState => ARSession.state;
         public NotTrackingReason NotTrackingReason => ARSession.notTrackingReason;
-        public bool IsTracking => ARSession.state == ARSessionState.SessionTracking;
+        public Core.NexoraOperatingMode ActiveOperatingMode => _operatingMode;
+        public bool IsDeskMode => _operatingMode == Core.NexoraOperatingMode.DeskMode;
+        public bool IsHeadsetMode => _operatingMode == Core.NexoraOperatingMode.HeadsetMixedReality || _operatingMode == Core.NexoraOperatingMode.ImmersiveVr;
+        public bool IsTracking => _operatingMode == Core.NexoraOperatingMode.HandheldAr && ARSession.state == ARSessionState.SessionTracking;
         public bool IsUnsupportedFallback =>
             Application.isEditor ||
+            _operatingMode != Core.NexoraOperatingMode.HandheldAr ||
             ARSession.state == ARSessionState.Unsupported ||
             ARSession.state == ARSessionState.None ||
             !_cameraPermissionGranted;
@@ -77,9 +85,12 @@ namespace Nexora.XR
         public Camera MainCamera => xrOrigin != null && xrOrigin.Camera != null ? xrOrigin.Camera : Camera.main;
 
         public event Action StateUpdated;
+        public event Action<bool> DeskModeChanged;
+        public event Action<Core.NexoraOperatingMode> OperatingModeChanged;
 
         private void Awake()
         {
+            _operatingMode = useSceneDefaultOperatingMode ? sceneDefaultOperatingMode : Core.NexoraTheme.DefaultPrimaryOperatingMode;
             ResolveReferences();
             ConfigureCameraAndSubsystems();
             BuildSurfaceReticle();
@@ -96,9 +107,10 @@ namespace Nexora.XR
         private void Start()
         {
             RequestCameraPermissionIfNeeded();
+            ApplyOperatingModeInternal(_operatingMode, notify: true);
             if (workspaceRoot != null && !_hasInitialPlacement)
             {
-                PlaceWorkspaceInFrontOfCamera(tryAnchor: false);
+                PlaceWorkspaceInFrontOfCamera(tryAnchor: false, markInitial: _operatingMode != Core.NexoraOperatingMode.HandheldAr);
             }
             UpdateFallbackCameraBackdrop();
             StateUpdated?.Invoke();
@@ -125,6 +137,11 @@ namespace Nexora.XR
 #if UNITY_ANDROID && !UNITY_EDITOR
             _cameraPermissionGranted = Permission.HasUserAuthorizedPermission(Permission.Camera);
 #endif
+            if (_operatingMode != Core.NexoraOperatingMode.HandheldAr)
+            {
+                ApplyOperatingModeInternal(_operatingMode, notify: true);
+                return;
+            }
             ConfigureCameraAndSubsystems();
             UpdateFallbackCameraBackdrop();
             StateUpdated?.Invoke();
@@ -243,13 +260,14 @@ namespace Nexora.XR
             _planesVisible = visible;
             if (planeManager == null) return;
 
-            planeManager.enabled = visible || _snapToSurfaces;
+            bool allowPlanes = _operatingMode == Core.NexoraOperatingMode.HandheldAr;
+            planeManager.enabled = allowPlanes && (visible || _snapToSurfaces);
             foreach (var plane in planeManager.trackables)
             {
                 var visualizer = plane.GetComponent<ARPlaneVisualizerLite>();
                 if (visualizer != null)
                 {
-                    visualizer.SetVisualizerVisible(visible);
+                    visualizer.SetVisualizerVisible(allowPlanes && visible);
                 }
             }
             StateUpdated?.Invoke();
@@ -258,7 +276,7 @@ namespace Nexora.XR
         public void SetSnapToSurfaces(bool snap)
         {
             _snapToSurfaces = snap;
-            if (planeManager != null && snap)
+            if (planeManager != null && snap && _operatingMode == Core.NexoraOperatingMode.HandheldAr)
             {
                 planeManager.enabled = true;
             }
@@ -273,6 +291,29 @@ namespace Nexora.XR
         public void RecenterWorkspace()
         {
             PlaceWorkspaceInFrontOfCamera(tryAnchor: IsTracking);
+        }
+
+        private float GetEffectiveWorkspaceDistance() =>
+            (IsHeadsetMode && !PlayerPrefs.HasKey(Core.NexoraTheme.PrefWorkspaceDistance))
+                ? 1.32f
+                : defaultWorkspaceDistance;
+
+        public void RecenterWorkspaceToHead(Transform headTransform)
+        {
+            if (headTransform == null || workspaceRoot == null)
+            {
+                RecenterWorkspace();
+                return;
+            }
+            DetachCurrentAnchor();
+            Vector3 flatForward = headTransform.forward;
+            flatForward.y = 0f;
+            if (flatForward.sqrMagnitude < 0.001f) flatForward = Vector3.forward;
+            flatForward.Normalize();
+            Vector3 targetPos = headTransform.position + flatForward * GetEffectiveWorkspaceDistance();
+            targetPos.y = headTransform.position.y + workspaceEyeOffsetY;
+            workspaceRoot.SetPositionAndRotation(targetPos, Quaternion.LookRotation(flatForward, Vector3.up));
+            _hasInitialPlacement = true;
         }
 
         public void RecoverTrackingSession()
@@ -328,11 +369,128 @@ namespace Nexora.XR
             await AnchorWorkspaceAtPoseAsync(targetPose);
         }
 
+        public void ConfigureSceneDefaultMode(Core.NexoraOperatingMode defaultMode, bool useSceneDefaultOnly = false)
+        {
+            sceneDefaultOperatingMode = defaultMode;
+            useSceneDefaultOperatingMode = useSceneDefaultOnly;
+        }
+
+        public void SetOperatingMode(Core.NexoraOperatingMode mode)
+        {
+            if (_operatingMode == mode) return;
+            PlayerPrefs.SetInt(Core.NexoraTheme.PrefPrimaryOperatingMode, (int)mode);
+            PlayerPrefs.Save();
+            ApplyOperatingModeInternal(mode, notify: true);
+        }
+
+        public void SetDeskMode(bool enabled)
+        {
+            SetOperatingMode(enabled ? Core.NexoraOperatingMode.DeskMode : Core.NexoraOperatingMode.HandheldAr);
+        }
+
+        public void ToggleDeskMode() => SetDeskMode(!IsDeskMode);
+
+        private void ApplyOperatingModeInternal(Core.NexoraOperatingMode mode, bool notify)
+        {
+            _operatingMode = mode;
+            bool isAr = mode == Core.NexoraOperatingMode.HandheldAr;
+
+            if (!isAr)
+            {
+                DetachCurrentAnchor();
+                if (_reticleGo != null && _reticleGo.activeSelf) _reticleGo.SetActive(false);
+                if (planeManager != null)
+                {
+                    foreach (var plane in planeManager.trackables)
+                    {
+                        var vis = plane.GetComponent<ARPlaneVisualizerLite>();
+                        if (vis != null) vis.SetVisualizerVisible(false);
+                    }
+                    planeManager.enabled = false;
+                }
+                if (anchorManager != null) anchorManager.enabled = false;
+                if (raycastManager != null) raycastManager.enabled = false;
+                if (cameraBackground != null) cameraBackground.enabled = false;
+                if (cameraManager != null) cameraManager.enabled = false;
+                if (occlusionManager != null) occlusionManager.enabled = false;
+                if (arSession != null)
+                {
+                    var inputMgr = arSession.GetComponent<ARInputManager>();
+                    if (inputMgr != null) inputMgr.enabled = false;
+                    arSession.enabled = false;
+                }
+
+                Camera cam = MainCamera;
+                if (cam != null)
+                {
+                    var poseDriver = cam.GetComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>();
+                    if (poseDriver != null) poseDriver.enabled = false;
+                    cam.transform.localPosition = Vector3.zero;
+                    cam.transform.localRotation = Quaternion.identity;
+                    _fallbackYaw = 0f;
+                    _fallbackPitch = 0f;
+                }
+                UpdateFallbackCameraBackdrop();
+                PlaceWorkspaceInFrontOfCamera(tryAnchor: false);
+            }
+            else
+            {
+                // Release WebCamTexture BEFORE re-enabling ARCore rear camera
+                if (notify)
+                {
+                    OperatingModeChanged?.Invoke(mode);
+                    DeskModeChanged?.Invoke(false);
+                }
+                Camera cam = MainCamera;
+                if (cam != null)
+                {
+                    var poseDriver = cam.GetComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>();
+                    if (poseDriver != null) poseDriver.enabled = true;
+                }
+                if (cameraManager != null) cameraManager.enabled = true;
+                if (occlusionManager != null) occlusionManager.enabled = true;
+                if (anchorManager != null) anchorManager.enabled = true;
+                if (raycastManager != null) raycastManager.enabled = true;
+                if (arSession != null)
+                {
+                    var inputMgr = arSession.GetComponent<ARInputManager>();
+                    if (inputMgr != null) inputMgr.enabled = true;
+                    arSession.enabled = true;
+                }
+                ConfigureCameraAndSubsystems();
+                SetPlaneVisualization(_planesVisible);
+                UpdateFallbackCameraBackdrop();
+                PlaceWorkspaceInFrontOfCamera(tryAnchor: IsTracking);
+                StateUpdated?.Invoke();
+                return;
+            }
+
+            if (notify)
+            {
+                OperatingModeChanged?.Invoke(mode);
+                DeskModeChanged?.Invoke(mode == Core.NexoraOperatingMode.DeskMode);
+            }
+            StateUpdated?.Invoke();
+        }
+
         public string GetStatusSummary()
         {
             if (!_cameraPermissionGranted)
             {
                 return "Camera permission required for passthrough AR — tap Settings or grant Android Camera access.";
+            }
+
+            if (_operatingMode == Core.NexoraOperatingMode.HeadsetMixedReality)
+            {
+                return "Headset Mixed Reality Active — Stereo SBS + Gyro + Rear Passthrough + Air Hand Gestures.";
+            }
+            if (_operatingMode == Core.NexoraOperatingMode.ImmersiveVr)
+            {
+                return "Immersive VR Mode Active — Stereoscopic 360 Workspace + Gyro Head Tracking.";
+            }
+            if (_operatingMode == Core.NexoraOperatingMode.DeskMode)
+            {
+                return "Desk Mode Active (Front Camera) — Hands-free stand operation with real-time air gestures.";
             }
 
             if (Application.isEditor)
@@ -366,6 +524,11 @@ namespace Nexora.XR
 
         private void ConfigureCameraAndSubsystems()
         {
+            if (arSession != null)
+            {
+                arSession.matchFrameRateRequested = false;
+            }
+
             if (cameraManager != null)
             {
                 cameraManager.requestedFacingDirection = CameraFacingDirection.World;
@@ -436,12 +599,12 @@ namespace Nexora.XR
             }
         }
 
-        private void PlaceWorkspaceInFrontOfCamera(bool tryAnchor)
+        private void PlaceWorkspaceInFrontOfCamera(bool tryAnchor, bool markInitial = true)
         {
             Camera cam = MainCamera;
             if (cam == null || workspaceRoot == null) return;
 
-            Pose frontPose = ComputeFrontPose(cam, defaultWorkspaceDistance);
+            Pose frontPose = ComputeFrontPose(cam, GetEffectiveWorkspaceDistance());
             if (tryAnchor && anchorManager != null && anchorManager.enabled && IsTracking)
             {
                 _ = AnchorWorkspaceAtPoseAsync(frontPose);
@@ -451,7 +614,7 @@ namespace Nexora.XR
                 DetachCurrentAnchor();
                 workspaceRoot.SetPositionAndRotation(frontPose.position, frontPose.rotation);
             }
-            _hasInitialPlacement = true;
+            if (markInitial) _hasInitialPlacement = true;
         }
 
         private async Awaitable AnchorWorkspaceAtPoseAsync(Pose pose)
@@ -535,7 +698,7 @@ namespace Nexora.XR
             Camera cam = MainCamera;
             if (cam == null) return;
 
-            bool useLiveBackground = !Application.isEditor && _cameraPermissionGranted &&
+            bool useLiveBackground = !Application.isEditor && _operatingMode == Core.NexoraOperatingMode.HandheldAr && _cameraPermissionGranted &&
                                      ARSession.state != ARSessionState.Unsupported;
 
             if (cameraBackground != null)
@@ -598,12 +761,25 @@ namespace Nexora.XR
         {
             if (_reticleGo == null) return;
 
-            if (!IsTracking || raycastManager == null || !raycastManager.enabled || (!_planesVisible && !_snapToSurfaces))
+            int trackedPlanes = _horizontalPlaneCount + _verticalPlaneCount;
+            if (!IsTracking || raycastManager == null || !raycastManager.enabled || (!_planesVisible && !_snapToSurfaces) || (trackedPlanes == 0 && !_snapToSurfaces))
             {
                 _hasSurfaceHit = false;
                 if (_reticleGo.activeSelf) _reticleGo.SetActive(false);
                 return;
             }
+
+            _reticleCheckTimer += Time.unscaledDeltaTime;
+            if (_reticleCheckTimer < 0.10f)
+            {
+                if (_hasSurfaceHit && _reticleGo.activeSelf)
+                {
+                    float pulseOnly = 1.0f + Mathf.Sin(Time.unscaledTime * 3.5f) * 0.08f;
+                    _reticleGo.transform.localScale = Vector3.one * pulseOnly;
+                }
+                return;
+            }
+            _reticleCheckTimer = 0f;
 
             Vector2 screenCenter = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
             if (raycastManager.Raycast(screenCenter, _raycastHits, TrackableType.PlaneWithinPolygon))

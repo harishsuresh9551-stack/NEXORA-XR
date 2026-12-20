@@ -32,22 +32,32 @@ namespace Nexora.Input
         private int _lastSeqProcessed = -1;
 #endif
         private bool _runtimeInitialized;
+        private sbyte[] _sbyteFrameBuffer;
         private string _statusReason = "Initializing";
+        private int _lastFrameWidth = 256;
+        private int _lastFrameHeight = 192;
+        private bool _loggedFirstInference;
 
         public string ProviderName
         {
             get
             {
                 if (_hasInjectedSimulation) return "MediaPipe Hand Landmarker (Simulated)";
-                if (_runtimeInitialized) return "MediaPipe Hand Landmarker (2-Hand / 21-LM)";
+                if (_runtimeInitialized) return IsDeskMode
+                    ? "MediaPipe Hand Landmarker (Desk Front Cam)"
+                    : "MediaPipe Hand Landmarker (Spatial Rear Cam)";
                 return Application.isEditor ? "Touchscreen Primary (MediaPipe Android Ready)" : $"Touchscreen Fallback ({_statusReason})";
             }
         }
 
         public bool IsAvailable => _hasInjectedSimulation || _runtimeInitialized;
+        public bool IsDeskMode => frameProvider != null && frameProvider.IsDeskFrontMode;
+        public float FrameAspect => _lastFrameHeight > 0 ? _lastFrameWidth / (float)_lastFrameHeight : (4f / 3f);
         public float InferenceLatencyMs => _latestDual.InferenceLatencyMs;
         public int DetectedHandCount => _latestDual.ActiveCount;
-        public string StatusReason => _statusReason;
+        public string StatusReason => frameProvider != null && frameProvider.IsFrontCameraUnavailable
+            ? "Front Camera Unavailable"
+            : _statusReason;
 
         public void BindFrameProvider(ArCameraCpuFrameProvider provider)
         {
@@ -138,9 +148,18 @@ namespace Nexora.Input
         private void OnRgbaFrameReady(byte[] rgba, int width, int height, long timestampMs)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (_runtimeInitialized && _bridge != null)
+            if (_runtimeInitialized && _bridge != null && rgba != null)
             {
-                _bridge.Call<bool>("submitRgbaFrame", rgba, width, height, timestampMs);
+                _lastFrameWidth = width;
+                _lastFrameHeight = height;
+                int needed = width * height * 4;
+                if (rgba.Length < needed || needed <= 0) return;
+                if (_sbyteFrameBuffer == null || _sbyteFrameBuffer.Length != needed)
+                {
+                    _sbyteFrameBuffer = new sbyte[needed];
+                }
+                Buffer.BlockCopy(rgba, 0, _sbyteFrameBuffer, 0, needed);
+                _bridge.Call<bool>("submitRgbaFrame", _sbyteFrameBuffer, width, height, timestampMs);
             }
 #else
             _ = rgba; _ = width; _ = height; _ = timestampMs;
@@ -155,15 +174,25 @@ namespace Nexora.Input
             if (packed == null || packed.Length < 134) return;
 
             int seq = Mathf.RoundToInt(packed[2]);
-            if (seq == _lastSeqProcessed) return;
+            if (seq <= 0 || seq == _lastSeqProcessed) return;
             _lastSeqProcessed = seq;
 
             _latestDual.InferenceLatencyMs = packed[1];
             _latestDual.TimestampSeconds = Time.unscaledTimeAsDouble;
+            if (!_loggedFirstInference || Mathf.RoundToInt(packed[3]) % 120 == 0)
+            {
+                _loggedFirstInference = true;
+                int handsNow = Mathf.Clamp(Mathf.RoundToInt(packed[0]), 0, 2);
+                float bridgeFps = frameProvider != null ? frameProvider.MeasuredBridgeFps : 0f;
+                Debug.Log($"[NEXORA Hand] Frame #{Mathf.RoundToInt(packed[3])} mode={(IsDeskMode ? "DeskFront" : "SpatialRear")} res={_lastFrameWidth}x{_lastFrameHeight} infer={packed[1]:F1}ms bridgeFps={bridgeFps:F1} hands={handsNow}");
+            }
 
             int rawHands = Mathf.Clamp(Mathf.RoundToInt(packed[0]), 0, 2);
             int valid = 0;
-            bool mirrorX = NexoraTheme.DefaultMirrorHandX;
+            // In Desk Mode (front camera facing user), mirror horizontally by default for natural cursor movement;
+            // toggle via Mirror Hand X in Settings if desired.
+            bool effectiveMirrorX = IsDeskMode ^ NexoraTheme.DefaultMirrorHandX;
+            bool flipLandscape = !IsDeskMode && Screen.orientation == ScreenOrientation.LandscapeRight;
 
             for (int h = 0; h < 2; h++)
             {
@@ -176,16 +205,20 @@ namespace Nexora.Input
                     {
                         target.IsTracked = true;
                         int code = Mathf.RoundToInt(packed[off]);
-                        target.Chirality = code == 1 ? HandChirality.Left : (code == 2 ? HandChirality.Right : HandChirality.Unknown);
+                        HandChirality ch = code == 1 ? HandChirality.Left : (code == 2 ? HandChirality.Right : HandChirality.Unknown);
+                        if (effectiveMirrorX && ch != HandChirality.Unknown)
+                        {
+                            ch = ch == HandChirality.Left ? HandChirality.Right : HandChirality.Left;
+                        }
+                        target.Chirality = ch;
                         target.Confidence = conf;
-                        bool flipLandscape = Screen.orientation == ScreenOrientation.LandscapeRight;
                         for (int p = 0; p < SingleHandLandmarks.LandmarkCount; p++)
                         {
                             int pOff = off + 2 + p * 3;
                             float nx = packed[pOff];
                             float ny = packed[pOff + 1];
                             if (flipLandscape) { nx = 1f - nx; ny = 1f - ny; }
-                            if (mirrorX) nx = 1f - nx;
+                            if (effectiveMirrorX) nx = 1f - nx;
                             float nz = packed[pOff + 2];
                             target.NormalizedLandmarks[p] = new Vector3(nx, ny, nz);
                         }

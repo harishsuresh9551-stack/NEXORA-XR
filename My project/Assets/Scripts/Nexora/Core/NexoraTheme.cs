@@ -2,6 +2,22 @@ using UnityEngine;
 
 namespace Nexora.Core
 {
+    public enum NexoraOperatingMode
+    {
+        HeadsetMixedReality = 0,
+        ImmersiveVr = 1,
+        HandheldAr = 2,
+        DeskMode = 3
+    }
+
+    public enum HeadsetViewerProfile
+    {
+        CardboardV2 = 0,
+        GenericVrBox = 1,
+        WideFovHeadset = 2,
+        FlatSplit = 3
+    }
+
     public static class NexoraTheme
     {
         public const string BrandTitle = "NEXORA XR";
@@ -22,10 +38,22 @@ namespace Nexora.Core
         public const string PrefWindowSnap = "nexora.window_snap";
         public const string PrefVrIpdMm = "nexora.vr_ipd_mm";
         public const string PrefVrDistortionK1 = "nexora.vr_dist_k1";
+        public const string PrefVrDistortionK2 = "nexora.vr_dist_k2";
+        public const string PrefVrFov = "nexora.vr_fov";
+        public const string PrefVrZoom = "nexora.vr_zoom";
+        public const string PrefVrProfile = "nexora.vr_profile";
+        public const string PrefPassthroughBrightness = "nexora.passthrough_brightness";
+        public const string PrefPassthroughScale = "nexora.passthrough_scale";
+        public const string PrefShowVirtualHands = "nexora.show_virtual_hands";
+        public const string PrefHeadGazeFallback = "nexora.head_gaze_fallback";
         public const string PrefDepthOcclusion = "nexora.depth_occlusion";
         public const string PrefGraphicsTier = "nexora.graphics_tier";
         public const string PrefAutonomousAssist = "nexora.autonomous_assist";
         public const string PrefVoiceOfflineOnly = "nexora.voice_offline_only";
+        public const string PrefOperationMode = "nexora.operation_mode"; // Legacy Desk toggle
+        public const string PrefPrimaryOperatingMode = "nexora.primary_operating_mode_v3"; // Default: 0=HeadsetMixedReality
+        public const string PrefAutoCalibratePinch = "nexora.auto_calibrate_pinch";
+        public const string PrefDeskCameraBackdrop = "nexora.desk_camera_backdrop";
 
         public static readonly Color GlassDarkBase = new Color(0.050f, 0.070f, 0.130f, 0.85f);
         public static readonly Color GlassHeaderFill = new Color(0.085f, 0.115f, 0.210f, 0.90f);
@@ -50,7 +78,7 @@ namespace Nexora.Core
 
         public static float DefaultGlassOpacity => PlayerPrefs.GetFloat(PrefGlassOpacity, 0.90f);
         public static float DefaultWorkspaceScale => PlayerPrefs.GetFloat(PrefWorkspaceScale, 1.0f);
-        public static float DefaultWorkspaceDistance => PlayerPrefs.GetFloat(PrefWorkspaceDistance, 1.45f);
+        public static float DefaultWorkspaceDistance => PlayerPrefs.GetFloat(PrefWorkspaceDistance, 1.75f);
         public static int DefaultTargetFps => PlayerPrefs.GetInt(PrefTargetFps, 60);
         public static bool DefaultShowPlanes => PlayerPrefs.GetInt(PrefShowPlanes, 1) == 1;
         public static bool DefaultSnapToSurface => PlayerPrefs.GetInt(PrefSnapToSurface, 0) == 1;
@@ -61,10 +89,23 @@ namespace Nexora.Core
         public static float DefaultCurvatureAmount => PlayerPrefs.GetFloat(PrefCurvatureAmount, 1.0f);
         public static bool DefaultWindowSnap => PlayerPrefs.GetInt(PrefWindowSnap, 1) == 1;
         public static float DefaultVrIpdMm => PlayerPrefs.GetFloat(PrefVrIpdMm, 63.0f);
-        public static float DefaultVrDistortionK1 => PlayerPrefs.GetFloat(PrefVrDistortionK1, 0.22f);
-        public static bool DefaultDepthOcclusion => PlayerPrefs.GetInt(PrefDepthOcclusion, 1) == 1;
+        public static float DefaultVrDistortionK1 => PlayerPrefs.GetFloat(PrefVrDistortionK1, 0.18f);
+        public static float DefaultVrDistortionK2 => PlayerPrefs.GetFloat(PrefVrDistortionK2, 0.04f);
+        public static float DefaultVrFov => PlayerPrefs.GetFloat(PrefVrFov, 72.0f);
+        public static float DefaultVrZoom => PlayerPrefs.GetFloat(PrefVrZoom, 0.94f);
+        public static HeadsetViewerProfile DefaultVrProfile => (HeadsetViewerProfile)Mathf.Clamp(PlayerPrefs.GetInt(PrefVrProfile, 0), 0, 3);
+        public static float DefaultPassthroughBrightness => PlayerPrefs.GetFloat(PrefPassthroughBrightness, 0.92f);
+        public static float DefaultPassthroughScale => PlayerPrefs.GetFloat(PrefPassthroughScale, 1.12f);
+        public static bool DefaultShowVirtualHands => PlayerPrefs.GetInt(PrefShowVirtualHands, 1) == 1;
+        public static bool DefaultHeadGazeFallback => PlayerPrefs.GetInt(PrefHeadGazeFallback, 1) == 1;
+        public static bool DefaultDepthOcclusion => PlayerPrefs.GetInt(PrefDepthOcclusion, 0) == 1;
         public static int DefaultGraphicsTier => PlayerPrefs.GetInt(PrefGraphicsTier, 1); // 0=Eco, 1=Balanced, 2=High
         public static bool DefaultAutonomousAssist => PlayerPrefs.GetInt(PrefAutonomousAssist, 1) == 1;
         public static bool DefaultVoiceOfflineOnly => PlayerPrefs.GetInt(PrefVoiceOfflineOnly, 1) == 1;
+        public static int DefaultOperationMode => PlayerPrefs.GetInt(PrefOperationMode, 0);
+        public static NexoraOperatingMode DefaultPrimaryOperatingMode =>
+            (NexoraOperatingMode)Mathf.Clamp(PlayerPrefs.GetInt(PrefPrimaryOperatingMode, (int)NexoraOperatingMode.HeadsetMixedReality), 0, 3);
+        public static bool DefaultAutoCalibratePinch => PlayerPrefs.GetInt(PrefAutoCalibratePinch, 1) == 1;
+        public static bool DefaultDeskCameraBackdrop => PlayerPrefs.GetInt(PrefDeskCameraBackdrop, 1) == 1;
     }
 }

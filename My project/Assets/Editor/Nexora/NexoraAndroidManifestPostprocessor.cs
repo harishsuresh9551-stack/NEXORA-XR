@@ -34,7 +34,9 @@ namespace Nexora.Editor
             if (manifestNode == null) return;
 
             EnsurePermission(doc, manifestNode, "android.permission.CAMERA");
+            EnsurePermission(doc, manifestNode, "android.permission.INTERNET");
             EnsurePermission(doc, manifestNode, "android.permission.RECORD_AUDIO");
+            EnsurePermission(doc, manifestNode, "android.permission.HIGH_SAMPLING_RATE_SENSORS");
             EnsurePermission(doc, manifestNode, "android.permission.READ_MEDIA_VIDEO");
             EnsurePermission(doc, manifestNode, "android.permission.READ_MEDIA_IMAGES");
             EnsurePermission(doc, manifestNode, "android.permission.READ_EXTERNAL_STORAGE", maxSdkVersion: "32");

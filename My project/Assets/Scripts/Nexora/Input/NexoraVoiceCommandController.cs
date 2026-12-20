@@ -95,17 +95,23 @@ namespace Nexora.Input
             else if (p.Contains("open pdf") || p.Contains("open doc")) cmd = "open_docs";
             else if (p.Contains("open 3d") || p.Contains("open model")) cmd = "open_models";
             else if (p.Contains("open clock") || p.Contains("open calendar")) cmd = "open_clock";
+            else if (p.Contains("open youtube") || p.Equals("youtube")) cmd = "open_youtube";
+            else if (p.Contains("open keyboard") || p.Contains("show keyboard")) cmd = "open_keyboard";
             else if (p.Contains("open browser") || p.Contains("open web")) cmd = "open_browser";
             else if (p.Contains("open setting")) cmd = "open_settings";
             else if (p.Contains("close window") || p.Contains("close app")) cmd = "close_window";
-            else if (p.Contains("increase screen") || p.Contains("bigger screen") || p.Contains("zoom in")) cmd = "increase_screen";
-            else if (p.Contains("decrease screen") || p.Contains("smaller screen") || p.Contains("zoom out")) cmd = "decrease_screen";
+            else if (p.Contains("increase screen") || p.Contains("bigger screen") || p.Contains("make it bigger") || p.Contains("zoom in")) cmd = "increase_screen";
+            else if (p.Contains("decrease screen") || p.Contains("smaller screen") || p.Contains("make it smaller") || p.Contains("zoom out")) cmd = "decrease_screen";
             else if (p.Contains("recenter") || p.Contains("reset view")) cmd = "recenter";
             else if (p.Contains("arrange") || p.Contains("smart grid")) cmd = "arrange";
             else if (p.Contains("play video") || p.Contains("play media")) cmd = "play_video";
             else if (p.Contains("pause video") || p.Contains("pause media")) cmd = "pause_video";
             else if (p.Contains("hide interface") || p.Contains("hide hud") || p.Contains("hide ui")) cmd = "hide_hud";
             else if (p.Contains("show interface") || p.Contains("show hud") || p.Contains("show ui")) cmd = "show_hud";
+            else if (p.Contains("headset mode") || p.Contains("mixed reality")) cmd = "headset_mode";
+            else if (p.Contains("immersive vr") || p.Contains("vr mode")) cmd = "vr_mode";
+            else if (p.Contains("desk mode") || p.Contains("front camera")) cmd = "desk_mode";
+            else if (p.Contains("ar mode") || p.Contains("rear camera") || p.Contains("spatial mode")) cmd = "ar_mode";
 
             bool ok = cmd != null && (_onCommandAction?.Invoke(cmd) ?? false);
             LastExecutedAction = cmd ?? "unrecognized";

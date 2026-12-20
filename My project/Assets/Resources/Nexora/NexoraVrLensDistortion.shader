@@ -51,20 +51,21 @@ Shader "NEXORA/VrBarrelDistortion"
 
             fixed4 frag (v2f i) : SV_Target
             {
-                float2 p = (i.uv - 0.5) * 2.0 * _Zoom;
+                float2 p = (i.uv - 0.5) * 2.0 / max(0.55, _Zoom);
                 float r2 = dot(p, p);
                 float factor = 1.0 + _K1 * r2 + _K2 * r2 * r2;
                 float2 warped = p * factor * 0.5 + 0.5;
 
                 if (warped.x < 0.0 || warped.x > 1.0 || warped.y < 0.0 || warped.y > 1.0)
                 {
-                    return fixed4(0.01, 0.015, 0.03, 1.0);
+                    return fixed4(0.0, 0.0, 0.0, 1.0);
                 }
 
                 fixed4 col = tex2D(_MainTex, warped);
-                float vig = saturate(1.0 - smoothstep(0.85, 1.25, length(p)));
-                col.rgb *= (0.18 + 0.82 * vig);
-                return col;
+                float edge = length(p * float2(0.76, 0.78));
+                float vig = saturate(1.0 - smoothstep(0.84, 1.08, edge));
+                col.rgb *= lerp(0.08, 1.0, vig);
+                return fixed4(col.rgb, 1.0);
             }
             ENDCG
         }

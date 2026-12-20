@@ -10,8 +10,8 @@ namespace Nexora.XR
     [RequireComponent(typeof(ARPlane), typeof(ARPlaneMeshVisualizer), typeof(MeshRenderer))]
     public sealed class ARPlaneVisualizerLite : MonoBehaviour
     {
-        [SerializeField] private Color horizontalColor = new Color(0.24f, 0.84f, 1.0f, 0.14f);
-        [SerializeField] private Color verticalColor = new Color(0.62f, 0.42f, 1.0f, 0.14f);
+        [SerializeField] private Color horizontalColor = new Color(0.24f, 0.84f, 1.0f, 0.055f);
+        [SerializeField] private Color verticalColor = new Color(0.62f, 0.42f, 1.0f, 0.055f);
 
         private ARPlane _plane;
         private MeshRenderer _meshRenderer;
@@ -95,7 +95,7 @@ namespace Nexora.XR
             if (mat.HasProperty("_DstBlend")) mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;
         }
     }
 }

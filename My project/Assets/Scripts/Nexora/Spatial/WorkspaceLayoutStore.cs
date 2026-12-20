@@ -24,6 +24,7 @@ namespace Nexora.Spatial
         [Serializable]
         private sealed class WorkspaceLayoutDocument
         {
+            public int layoutVersion = 2;
             public List<WindowLayoutEntry> entries = new List<WindowLayoutEntry>();
         }
 
@@ -73,14 +74,19 @@ namespace Nexora.Spatial
 
                 string json = File.ReadAllText(path);
                 var doc = JsonUtility.FromJson<WorkspaceLayoutDocument>(json);
-                if (doc?.entries == null || doc.entries.Count == 0) return false;
+                if (doc?.entries == null || doc.entries.Count == 0 || doc.layoutVersion < 2) return false;
 
                 foreach (var e in doc.entries)
                 {
                     if (e != null && windows.TryGetValue(e.windowId, out var win))
                     {
                         var st = (SpatialWindowState)Mathf.Clamp(e.state, 0, 2);
-                        win.SetPoseDirect(e.localPos, Quaternion.Euler(e.localEuler), e.userScale, st);
+                        Vector3 clampedPos = new Vector3(
+                            Mathf.Clamp(e.localPos.x, -1.10f, 1.10f),
+                            Mathf.Clamp(e.localPos.y, -0.45f, 0.50f),
+                            Mathf.Clamp(e.localPos.z, -0.65f, 0.65f));
+                        float clampedScale = Mathf.Clamp(e.userScale <= 0f ? 1f : e.userScale, 0.65f, 1.65f);
+                        win.SetPoseDirect(clampedPos, Quaternion.Euler(e.localEuler), clampedScale, st);
                     }
                 }
                 return true;

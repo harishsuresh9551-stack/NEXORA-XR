@@ -414,5 +414,217 @@ namespace Nexora.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void DualHandGestureEvaluator_RecognizesTwoFingerScrollThumbsUpAndAspectMapping()
+        {
+            var eval = new DualHandGestureEvaluator();
+            eval.SetCalibration(0.28f, 1.0f);
+            eval.ConfigureCameraMapping(4f / 3f, 20f / 9f, autoCalibrate: false);
+
+            static SingleHandLandmarks MakeNeutralHand(Vector2 center)
+            {
+                var h = new SingleHandLandmarks { IsTracked = true, Confidence = 0.95f, Chirality = HandChirality.Right };
+                h.NormalizedLandmarks[0] = new Vector3(center.x, center.y + 0.14f, 0f);
+                int[] mcp = { 5, 9, 13, 17 };
+                int[] pip = { 6, 10, 14, 18 };
+                int[] tip = { 8, 12, 16, 20 };
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector2 basePt = new Vector2(center.x + (i - 1.5f) * 0.025f, center.y);
+                    h.NormalizedLandmarks[mcp[i]] = basePt;
+                    h.NormalizedLandmarks[pip[i]] = basePt + Vector2.down * 0.12f;
+                    h.NormalizedLandmarks[tip[i]] = basePt + Vector2.down * 0.24f;
+                }
+                h.NormalizedLandmarks[4] = new Vector3(center.x - 0.11f, center.y + 0.05f, 0f);
+                return h;
+            }
+
+            // 1. Two-finger scroll (Index+Middle extended, Ring+Pinky curled)
+            var hScroll = MakeNeutralHand(new Vector2(0.5f, 0.55f));
+            hScroll.NormalizedLandmarks[14] = hScroll.NormalizedLandmarks[13] + Vector3.up * 0.05f;
+            hScroll.NormalizedLandmarks[16] = hScroll.NormalizedLandmarks[13] + Vector3.up * 0.08f;
+            hScroll.NormalizedLandmarks[18] = hScroll.NormalizedLandmarks[17] + Vector3.up * 0.05f;
+            hScroll.NormalizedLandmarks[20] = hScroll.NormalizedLandmarks[17] + Vector3.up * 0.08f;
+
+            var f = new DualHandFrameData { TimestampSeconds = 0.0, ActiveCount = 1 };
+            f.Hands[0].CopyFrom(hScroll);
+            var s0 = eval.Evaluate(f);
+            Assert.IsTrue(s0.ScrollActive);
+
+            // Move two fingers upward (smaller image Y) -> positive ScrollDelta.y
+            hScroll.NormalizedLandmarks[8] += Vector3.down * 0.06f;
+            hScroll.NormalizedLandmarks[12] += Vector3.down * 0.06f;
+            f.TimestampSeconds = 0.08;
+            f.Hands[0].CopyFrom(hScroll);
+            var s1 = eval.Evaluate(f);
+            Assert.IsTrue(s1.ScrollActive);
+            Assert.Greater(s1.ScrollDelta.y, 0.01f);
+
+            // 2. Thumbs-up hold >= 0.45s -> Media play/pause trigger
+            var evalThumb = new DualHandGestureEvaluator();
+            var hThumb = MakeNeutralHand(new Vector2(0.5f, 0.5f));
+            int[] mcp2 = { 5, 9, 13, 17 };
+            int[] pip2 = { 6, 10, 14, 18 };
+            int[] tip2 = { 8, 12, 16, 20 };
+            for (int i = 0; i < 4; i++)
+            {
+                hThumb.NormalizedLandmarks[pip2[i]] = hThumb.NormalizedLandmarks[mcp2[i]] + Vector3.up * 0.04f;
+                hThumb.NormalizedLandmarks[tip2[i]] = hThumb.NormalizedLandmarks[mcp2[i]] + Vector3.up * 0.07f;
+            }
+            // Thumb clearly up above IndexMCP
+            hThumb.NormalizedLandmarks[4] = hThumb.NormalizedLandmarks[5] + new Vector3(-0.04f, -0.14f, 0f);
+
+            var fThumb = new DualHandFrameData { TimestampSeconds = 1.0, ActiveCount = 1 };
+            fThumb.Hands[0].CopyFrom(hThumb);
+            Assert.IsFalse(evalThumb.Evaluate(fThumb).ThumbsUpTriggered);
+            fThumb.TimestampSeconds = 1.55;
+            var thumbOut = evalThumb.Evaluate(fThumb);
+            Assert.IsTrue(thumbOut.ThumbsUpTriggered);
+            Assert.AreEqual(RecognizedHandPose.ThumbsUp, thumbOut.ActivePose);
+
+            // 3. Aspect remap stretches vertical range for 20:9 vs 4:3 camera crop
+            var evalMap = new DualHandGestureEvaluator();
+            evalMap.SetCalibration(0.28f, 1.0f);
+            evalMap.ConfigureCameraMapping(4f / 3f, 20f / 9f, autoCalibrate: false);
+            var hEdge = MakeNeutralHand(new Vector2(0.5f, 0.5f));
+            hEdge.NormalizedLandmarks[8] = new Vector3(0.5f, 0.20f, 0f); // near top visible crop edge
+            var fEdge = new DualHandFrameData { TimestampSeconds = 0.0, ActiveCount = 1 };
+            fEdge.Hands[0].CopyFrom(hEdge);
+            var mappedOut = evalMap.Evaluate(fEdge);
+            Assert.Greater(mappedOut.SmoothedViewportPointer.y, 0.90f);
+        }
+
+        [Test]
+        public void ArEnvironment_TogglesDeskModeSafely()
+        {
+            var go = new GameObject("DeskModeTest");
+            try
+            {
+                var env = go.AddComponent<NexoraAREnvironment>();
+                int prevPref = PlayerPrefs.GetInt(NexoraTheme.PrefOperationMode, 0);
+                int prevPrimary = PlayerPrefs.GetInt(NexoraTheme.PrefPrimaryOperatingMode, (int)NexoraOperatingMode.HeadsetMixedReality);
+                env.SetDeskMode(true);
+                Assert.IsTrue(env.IsDeskMode);
+                env.SetDeskMode(false);
+                Assert.IsFalse(env.IsDeskMode);
+                env.SetOperatingMode(NexoraOperatingMode.HeadsetMixedReality);
+                Assert.IsTrue(env.IsHeadsetMode);
+                PlayerPrefs.SetInt(NexoraTheme.PrefOperationMode, prevPref);
+                PlayerPrefs.SetInt(NexoraTheme.PrefPrimaryOperatingMode, prevPrimary);
+                PlayerPrefs.Save();
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void HeadsetGestures_PalmUpAndDualOpenPalmRecenterTriggerCleanly()
+        {
+            static SingleHandLandmarks MakeOpenPalmUpHand(Vector2 center)
+            {
+                var h = new SingleHandLandmarks { IsTracked = true, Confidence = 0.96f, Chirality = HandChirality.Right };
+                h.NormalizedLandmarks[0] = new Vector3(center.x, center.y + 0.14f, 0f);
+                int[] mcp = { 5, 9, 13, 17 };
+                int[] pip = { 6, 10, 14, 18 };
+                int[] tip = { 8, 12, 16, 20 };
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector2 basePt = new Vector2(center.x + (i - 1.5f) * 0.028f, center.y);
+                    h.NormalizedLandmarks[mcp[i]] = basePt;
+                    h.NormalizedLandmarks[pip[i]] = basePt + Vector2.down * 0.12f;
+                    h.NormalizedLandmarks[tip[i]] = basePt + Vector2.down * 0.24f;
+                }
+                // Thumb extended outward
+                h.NormalizedLandmarks[4] = new Vector3(center.x - 0.12f, center.y + 0.04f, 0f);
+                return h;
+            }
+
+            // 1. Single-hand horizontal Palm-Up gesture triggers Dock toggle
+            var evalPalmUp = new DualHandGestureEvaluator();
+            var hUp = new SingleHandLandmarks { IsTracked = true, Confidence = 0.96f, Chirality = HandChirality.Right };
+            hUp.NormalizedLandmarks[0] = new Vector3(0.32f, 0.56f, 0f);
+            int[] mcpU = { 5, 9, 13, 17 };
+            int[] pipU = { 6, 10, 14, 18 };
+            int[] tipU = { 8, 12, 16, 20 };
+            for (int i = 0; i < 4; i++)
+            {
+                float yOff = (i - 1.5f) * 0.015f;
+                hUp.NormalizedLandmarks[mcpU[i]] = new Vector3(0.46f, 0.55f + yOff, 0f);
+                hUp.NormalizedLandmarks[pipU[i]] = new Vector3(0.58f, 0.54f + yOff, 0f);
+                hUp.NormalizedLandmarks[tipU[i]] = new Vector3(0.70f, 0.53f + yOff, 0f);
+            }
+            hUp.NormalizedLandmarks[4] = new Vector3(0.48f, 0.45f, 0f);
+            var frameUp = new DualHandFrameData { TimestampSeconds = 0.0, ActiveCount = 1 };
+            frameUp.Hands[0].CopyFrom(hUp);
+            Assert.IsFalse(evalPalmUp.Evaluate(frameUp).PalmUpTriggered);
+            frameUp.TimestampSeconds = 0.65;
+            var outUp = evalPalmUp.Evaluate(frameUp);
+            Assert.IsTrue(outUp.PalmUpTriggered);
+            Assert.AreEqual(RecognizedHandPose.PalmUp, outUp.ActivePose);
+
+            // 2. Dual Open-Palm hold >= 0.60s triggers workspace recenter
+            var evalRecenter = new DualHandGestureEvaluator();
+            var frameDual = new DualHandFrameData { TimestampSeconds = 1.0, ActiveCount = 2 };
+            frameDual.Hands[0].CopyFrom(MakeOpenPalmUpHand(new Vector2(0.32f, 0.55f)));
+            frameDual.Hands[1].CopyFrom(MakeOpenPalmUpHand(new Vector2(0.68f, 0.55f)));
+            Assert.IsFalse(evalRecenter.Evaluate(frameDual).RecenterTriggered);
+            frameDual.TimestampSeconds = 1.70;
+            var outRecenter = evalRecenter.Evaluate(frameDual);
+            Assert.IsTrue(outRecenter.RecenterTriggered);
+            Assert.AreEqual(RecognizedHandPose.DualOpenPalmRecenter, outRecenter.ActivePose);
+        }
+
+        [Test]
+        public void SpatialVirtualKeyboard_And_WebBridge_TypeShiftSymbolsAndNavigate()
+        {
+            var go = new GameObject("KeyboardTest");
+            ProceduralGlassSprites sprites = null;
+            try
+            {
+                sprites = new ProceduralGlassSprites();
+                var audio = go.AddComponent<NexoraAudioSynth>();
+                var canvasGo = new GameObject("TestRoot", typeof(RectTransform));
+                canvasGo.transform.SetParent(go.transform, false);
+                var kb = go.AddComponent<SpatialVirtualKeyboard>();
+                kb.BuildUI(canvasGo.GetComponent<RectTransform>(), sprites, audio);
+
+                string submitted = null;
+                kb.SetTarget(SpatialVirtualKeyboard.TargetReceiver.CustomField, null, null, val => submitted = val);
+
+                kb.TypeKey("SHIFT");
+                Assert.IsTrue(kb.IsShiftActive);
+                kb.TypeKey("n");
+                Assert.IsFalse(kb.IsShiftActive, "Shift auto-releases after one uppercase char.");
+                kb.TypeKey("e");
+                kb.TypeKey("x");
+                kb.TypeKey("SPACE");
+                kb.TypeKey("123");
+                Assert.IsTrue(kb.IsSymbolsMode);
+                kb.TypeKey("6");
+                kb.TypeKey("ABC");
+                Assert.IsFalse(kb.IsSymbolsMode);
+                kb.TypeKey(".com");
+                kb.TypeKey("BACK");
+                kb.TypeKey("m");
+                kb.TypeKey("ENTER");
+
+                Assert.AreEqual("Nex 6.com", submitted);
+
+                var bridge = go.AddComponent<AndroidWebViewTextureBridge>();
+                bridge.Initialize(512, 288, "https://www.google.com");
+                Assert.IsNotNull(bridge.OutputTexture);
+                Assert.AreEqual(512, bridge.TextureWidth);
+                bridge.LoadUrl("https://m.youtube.com/results?search_query=vr");
+                Assert.AreEqual("https://m.youtube.com/results?search_query=vr", bridge.CurrentUrl);
+            }
+            finally
+            {
+                sprites?.Dispose();
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

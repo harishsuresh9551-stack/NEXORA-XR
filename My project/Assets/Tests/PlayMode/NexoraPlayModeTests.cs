@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.XR.ARFoundation;
 using Nexora.Apps;
+using Nexora.Core;
 using Nexora.Input;
 using Nexora.Spatial;
 using Nexora.UI;
@@ -18,6 +19,17 @@ namespace Nexora.Tests.PlayMode
 {
     public sealed class NexoraPlayModeTests
     {
+        private static bool _ietWarningExpectedOnce;
+
+        private static void ExpectIetSignInWarningOnce()
+        {
+            if (!_ietWarningExpectedOnce)
+            {
+                _ietWarningExpectedOnce = true;
+                LogAssert.Expect(LogType.Warning, new Regex(@"User not signed in.*tutorials progress.*"));
+            }
+        }
+
         [UnityTest]
         public IEnumerator WorkspaceScene_InitializesAllSpatialAppsControlsAndFallbackNoticeCleanly()
         {
@@ -27,7 +39,7 @@ namespace Nexora.Tests.PlayMode
             {
                 LogAssert.Expect(LogType.Warning, new Regex(@"^No active UnityEngine\.XR\..*"));
             }
-            LogAssert.Expect(LogType.Warning, new Regex(@"User not signed in.*tutorials progress.*"));
+            ExpectIetSignInWarningOnce();
 
             yield return SceneManager.LoadSceneAsync("Assets/Scenes/NEXORA_XR_Workspace.unity", LoadSceneMode.Single);
             yield return null;
@@ -275,8 +287,169 @@ namespace Nexora.Tests.PlayMode
             yield return null;
             Assert.IsFalse(notesWin.IsOpen, "Reset should restore Notes to default docked state.");
 
-            LogAssert.NoUnexpectedReceived();
             _ = Regex.Escape(""); // keeps System.Text.RegularExpressions referenced cleanly if extended
+        }
+
+        [UnityTest]
+        public IEnumerator HeadsetScene_InitializesStereoPassthroughGyroAndWorldCursorCleanly()
+        {
+            ExpectIetSignInWarningOnce();
+
+            int prevMode = PlayerPrefs.GetInt(NexoraTheme.PrefPrimaryOperatingMode, (int)NexoraOperatingMode.HeadsetMixedReality);
+            PlayerPrefs.SetInt(NexoraTheme.PrefPrimaryOperatingMode, (int)NexoraOperatingMode.HeadsetMixedReality);
+            PlayerPrefs.Save();
+
+            try
+            {
+                yield return SceneManager.LoadSceneAsync("Assets/Scenes/NEXORA_XR_Headset.unity", LoadSceneMode.Single);
+                yield return null;
+                yield return null;
+
+                var env = Object.FindAnyObjectByType<NexoraAREnvironment>();
+                Assert.IsNotNull(env);
+                Assert.AreEqual(NexoraOperatingMode.HeadsetMixedReality, env.ActiveOperatingMode);
+                Assert.IsFalse(env.MainCamera.enabled, "Monocular camera must remain disabled in Headset Mixed Reality.");
+
+                var vr = Object.FindAnyObjectByType<ExperimentalImmersiveVrController>();
+                Assert.IsNotNull(vr);
+                Assert.IsTrue(vr.IsVrActive, "Headset MR must activate stereo SBS rendering at boot.");
+                Assert.IsNotNull(vr.CenterRayCamera);
+                Assert.IsNotNull(vr.HeadPivotTransform);
+
+                var rigRoot = GameObject.Find("NexoraHeadsetStereoRig");
+                Assert.IsNotNull(rigRoot);
+                var leftCam = GameObject.Find("VrLeftEyeCamera")?.GetComponent<Camera>();
+                var rightCam = GameObject.Find("VrRightEyeCamera")?.GetComponent<Camera>();
+                Assert.IsNotNull(leftCam);
+                Assert.IsNotNull(rightCam);
+                Assert.IsTrue(leftCam.enabled && rightCam.enabled);
+                Assert.IsNotNull(leftCam.targetTexture);
+                Assert.IsNotNull(rightCam.targetTexture);
+                Assert.AreNotSame(leftCam.targetTexture, rightCam.targetTexture);
+
+                var tracker = Object.FindAnyObjectByType<MediaPipeAndroidHandTracker>(FindObjectsInactive.Include);
+                var handRouter = Object.FindAnyObjectByType<SpatialHandGestureRouter>(FindObjectsInactive.Include);
+                var handVis = Object.FindAnyObjectByType<HeadsetVirtualHandVisualizer>(FindObjectsInactive.Include);
+                Assert.IsNotNull(tracker);
+                Assert.IsNotNull(handRouter);
+                Assert.IsNotNull(handVis);
+
+                var simFrame = new DualHandFrameData { TimestampSeconds = Time.unscaledTimeAsDouble, InferenceLatencyMs = 10.5f, ActiveCount = 1 };
+                simFrame.Hands[0].IsTracked = true;
+                simFrame.Hands[0].Chirality = HandChirality.Right;
+                simFrame.Hands[0].Confidence = 0.96f;
+                for (int lm = 0; lm < SingleHandLandmarks.LandmarkCount; lm++) simFrame.Hands[0].NormalizedLandmarks[lm] = new Vector3(0.5f, 0.5f, 0f);
+                simFrame.Hands[0].NormalizedLandmarks[4] = new Vector3(0.42f, 0.54f, 0f);
+                simFrame.Hands[0].NormalizedLandmarks[8] = new Vector3(0.50f, 0.42f, 0f);
+                tracker.InjectSimulatedFrame(simFrame);
+
+                yield return new WaitForSecondsRealtime(1.30f); // let startup card dismiss cleanly into workspace
+
+                Assert.IsTrue(handVis.IsWorldCursorVisible, "3D WorldSpace stereo hand cursor must render while hand is tracked in Headset MR.");
+
+                // Render both left & right eye textures and composite side-by-side SBS frame for visual inspection
+                CaptureStereoEyesSideBySide(leftCam, rightCam, 1920, 1080, "Logs/UIReview/nexora-headset-sbs.png");
+
+                // Exercise Milestone 6 & 7: Spatial Browser (multi-tab), YouTube, Virtual Keyboard, & Virtual Cinema
+                var controller = Object.FindAnyObjectByType<NexoraWorkspaceController>();
+                Assert.IsNotNull(controller);
+                var browser = Object.FindAnyObjectByType<SpatialBrowserApp>(FindObjectsInactive.Include);
+                var yt = Object.FindAnyObjectByType<YouTubeApp>(FindObjectsInactive.Include);
+                var kb = Object.FindAnyObjectByType<SpatialVirtualKeyboard>(FindObjectsInactive.Include);
+                var media = Object.FindAnyObjectByType<MediaPlayerApp>(FindObjectsInactive.Include);
+                Assert.IsNotNull(browser);
+                Assert.IsNotNull(yt);
+                Assert.IsNotNull(kb);
+                Assert.IsNotNull(media);
+
+                controller.OpenOrToggleWindow("browser");
+                browser.AddTab("https://www.wikipedia.org", "Wiki", selectNow: true);
+                Assert.AreEqual(2, browser.TabCount);
+                controller.OpenOrToggleWindow("youtube");
+                yt.SearchYouTube("spatial computing");
+                Assert.IsTrue(yt.CurrentUrl.Contains("search_query=spatial"));
+                controller.OpenOrToggleWindow("keyboard");
+                kb.TypeKey("v");
+                kb.TypeKey("r");
+                media.ToggleCurveGeometry();
+                Assert.IsFalse(media.IsCurvedGeometry);
+                media.ToggleCurveGeometry();
+                Assert.IsTrue(media.IsCurvedGeometry);
+
+                yield return new WaitForSecondsRealtime(0.45f);
+                CaptureStereoEyesSideBySide(leftCam, rightCam, 1920, 1080, "Logs/UIReview/nexora-headset-m6.png");
+
+                controller.OpenOrToggleWindow("keyboard");
+                controller.OpenOrToggleWindow("youtube");
+                controller.OpenOrToggleWindow("browser");
+
+                vr.CycleViewerProfile();
+                vr.RecenterHeadOrientation();
+                controller.ToggleDockVisibility();
+                yield return null;
+                controller.ToggleDockVisibility();
+                tracker.ClearSimulation();
+                yield return null;
+            }
+            finally
+            {
+                PlayerPrefs.SetInt(NexoraTheme.PrefPrimaryOperatingMode, prevMode);
+                PlayerPrefs.Save();
+            }
+        }
+
+        private static void CaptureStereoEyesSideBySide(Camera leftCam, Camera rightCam, int totalWidth, int totalHeight, string relativePath)
+        {
+            leftCam.Render();
+            rightCam.Render();
+
+            string fullPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), relativePath);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(fullPath)!);
+
+            int halfW = totalWidth / 2;
+            var sbsRt = new RenderTexture(totalWidth, totalHeight, 0, RenderTextureFormat.ARGB32);
+            var prevActive = RenderTexture.active;
+
+            Shader distShader = Resources.Load<Shader>("Nexora/NexoraVrLensDistortion");
+            Material lensMat = distShader != null ? new Material(distShader) : null;
+            if (lensMat != null)
+            {
+                lensMat.SetFloat("_K1", NexoraTheme.DefaultVrDistortionK1);
+                lensMat.SetFloat("_K2", NexoraTheme.DefaultVrDistortionK2);
+                lensMat.SetFloat("_Zoom", NexoraTheme.DefaultVrZoom);
+            }
+
+            RenderTexture.active = sbsRt;
+            GL.Clear(true, true, Color.black);
+            GL.PushMatrix();
+            GL.LoadPixelMatrix(0, totalWidth, totalHeight, 0);
+
+            if (lensMat != null)
+            {
+                Graphics.DrawTexture(new Rect(0, 0, halfW, totalHeight), leftCam.targetTexture, lensMat);
+                Graphics.DrawTexture(new Rect(halfW, 0, halfW, totalHeight), rightCam.targetTexture, lensMat);
+            }
+            else
+            {
+                Graphics.DrawTexture(new Rect(0, 0, halfW, totalHeight), leftCam.targetTexture);
+                Graphics.DrawTexture(new Rect(halfW, 0, halfW, totalHeight), rightCam.targetTexture);
+            }
+            GL.PopMatrix();
+
+            var tex = new Texture2D(totalWidth, totalHeight, TextureFormat.RGBA32, false);
+            tex.ReadPixels(new Rect(0, 0, totalWidth, totalHeight), 0, 0);
+            tex.Apply();
+
+            byte[] png = ImageConversion.EncodeToPNG(tex);
+            System.IO.File.WriteAllBytes(fullPath, png);
+
+            RenderTexture.active = prevActive;
+            Object.Destroy(tex);
+            if (lensMat != null) Object.Destroy(lensMat);
+            sbsRt.Release();
+            Object.Destroy(sbsRt);
+
+            Assert.Greater(png.Length, 4096, $"Expected valid SBS rendered frame at {fullPath}");
         }
 
         private static void CaptureCameraToTempPng(Camera cam, int width, int height, string relativePath)

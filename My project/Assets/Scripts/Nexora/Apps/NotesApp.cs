@@ -96,9 +96,12 @@ namespace Nexora.Apps
         private bool _suppressInputEvents;
 
         public NotesStore Store => _store;
+        public TMP_InputField BodyInputField => _bodyInput;
+        private Action<TMP_InputField> _onRequestKeyboard;
 
-        public void BuildUI(RectTransform contentRoot, ProceduralGlassSprites sprites, NexoraAudioSynth audio)
+        public void BuildUI(RectTransform contentRoot, ProceduralGlassSprites sprites, NexoraAudioSynth audio, Action<TMP_InputField> onRequestKeyboard = null)
         {
+            _onRequestKeyboard = onRequestKeyboard;
             _sprites = sprites;
             _audio = audio;
             _storagePath = Path.Combine(Application.persistentDataPath, "nexora_notes.json");
@@ -249,8 +252,13 @@ namespace Nexora.Apps
             stRect.anchorMax = new Vector2(1f, 0f);
             stRect.pivot = new Vector2(0.5f, 0f);
             stRect.offsetMin = new Vector2(14f, 8f);
-            stRect.offsetMax = new Vector2(-14f, 36f);
+            stRect.offsetMax = new Vector2(-84f, 36f);
             _statusText.raycastTarget = false;
+
+            var kbBtn = WindowChromeFactory.CreateGlassButton(editorCard.transform, sprites, audio, "NotesKbBtn", "KB", new Color(0.16f, 0.42f, 0.68f, 0.92f), 12, () => _onRequestKeyboard?.Invoke(_bodyInput));
+            var kRt = kbBtn.GetComponent<RectTransform>();
+            kRt.anchorMin = new Vector2(1f, 0f); kRt.anchorMax = new Vector2(1f, 0f); kRt.pivot = new Vector2(1f, 0f);
+            kRt.anchoredPosition = new Vector2(-12f, 6f); kRt.sizeDelta = new Vector2(64f, 30f);
 
             RefreshListAndEditor(sprites, audio);
         }

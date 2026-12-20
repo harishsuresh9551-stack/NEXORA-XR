@@ -152,12 +152,16 @@ public final class NexoraHandLandmarkerBridge {
         try {
             if (!_initialized || _landmarker == null) return;
 
-            if (_reusableBitmap == null || _bufWidth != width || _bufHeight != height) {
-                if (_reusableBitmap != null) _reusableBitmap.recycle();
+            if (_reusableBitmap == null || _reusableBitmap.isRecycled() || _bufWidth != width || _bufHeight != height) {
+                if (_reusableBitmap != null && !_reusableBitmap.isRecycled()) {
+                    _reusableBitmap.recycle();
+                }
                 _reusableBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-                _pixelBuffer = ByteBuffer.allocateDirect(expectedBytes).order(ByteOrder.nativeOrder());
                 _bufWidth = width;
                 _bufHeight = height;
+            }
+            if (_pixelBuffer == null || _pixelBuffer.capacity() < expectedBytes) {
+                _pixelBuffer = ByteBuffer.allocateDirect(expectedBytes).order(ByteOrder.nativeOrder());
             }
 
             _pixelBuffer.clear();

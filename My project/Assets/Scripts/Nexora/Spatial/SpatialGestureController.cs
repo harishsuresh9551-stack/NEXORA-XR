@@ -196,7 +196,9 @@ namespace Nexora.Spatial
             if (_uiResults.Count > 0)
             {
                 var hitGo = _uiResults[0].gameObject;
-                var dragHandle = hitGo.GetComponentInParent<SpatialDragHandle>();
+                bool overControl = hitGo.GetComponentInParent<UnityEngine.UI.Selectable>() != null ||
+                                   hitGo.GetComponentInParent<UnityEngine.UI.ScrollRect>() != null;
+                var dragHandle = !overControl ? hitGo.GetComponentInParent<SpatialDragHandle>() : hitGo.GetComponent<SpatialDragHandle>();
                 if (dragHandle != null && dragHandle.TargetWindow != null)
                 {
                     _activeDragTarget = dragHandle.TargetWindow;
